@@ -51,6 +51,13 @@ npm run dev
 
 The app runs at `http://localhost:5173`.
 
+### Routes
+
+| Route           | Page                                          |
+| --------------- | --------------------------------------------- |
+| `/` (or `#/`)   | Public landing page                           |
+| `#/signup`      | Sign-up page (placeholder — coming soon)      |
+
 ## Available Scripts
 
 ### `frontend/`

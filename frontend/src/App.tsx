@@ -1,19 +1,27 @@
-function App() {
-  return (
-    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-50 text-slate-900">
-      <main className="flex flex-col items-center gap-4 px-6 text-center">
-        <h1 className="text-4xl font-bold tracking-tight text-indigo-600 sm:text-5xl">
-          SAM
-        </h1>
-        <p className="max-w-md text-lg text-slate-600">
-          School Administration Manager
-        </p>
-        <p className="text-sm text-slate-400">
-          React + TypeScript + Tailwind CSS is up and running.
-        </p>
-      </main>
-    </div>
-  )
+import { useEffect, useState } from 'react'
+import { LandingView } from './views/LandingView'
+import { SignUpView } from './views/SignUpView'
+
+type Route = 'landing' | 'signup'
+
+function readRoute(): Route {
+  return window.location.hash.startsWith('#/signup') ? 'signup' : 'landing'
 }
 
-export default App
+export default function App() {
+  const [route, setRoute] = useState<Route>(readRoute)
+
+  useEffect(() => {
+    const handleHashChange = () => setRoute(readRoute())
+    window.addEventListener('hashchange', handleHashChange)
+    return () => window.removeEventListener('hashchange', handleHashChange)
+  }, [])
+
+  useEffect(() => {
+    if (route === 'signup' || window.location.hash === '#/') {
+      window.scrollTo({ top: 0 })
+    }
+  }, [route])
+
+  return route === 'signup' ? <SignUpView /> : <LandingView />
+}
