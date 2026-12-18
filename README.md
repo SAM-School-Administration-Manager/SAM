@@ -2,7 +2,7 @@
 
 A school administration platform with a **React + TypeScript + Tailwind CSS** frontend and an **Express + Node.js + TypeScript** backend.
 
-> See [`docs/PROJECT_DESCRIPTION.md`](docs/PROJECT_DESCRIPTION.md) for the full product specification, domain model, architecture, and build roadmap.
+> See [`docs/PROJECT_DESCRIPTION.md`](docs/PROJECT_DESCRIPTION.md) for the full product specification, domain model, architecture, and build roadmap, and [`docs/IMPLEMENTATION_PLAN.md`](docs/IMPLEMENTATION_PLAN.md) for the step-by-step build plan.
 
 ## Project Structure
 

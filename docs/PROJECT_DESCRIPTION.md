@@ -153,6 +153,14 @@ Modules are **toggleable per school** by the proprietor (a school can run only w
 - List/search schools, view status and basic usage, activate/suspend tenants, manage custom domains/subdomains, manage module availability defaults, audit log of support actions.
 - Platform-level health/monitoring basics.
 
+### 5.9 Billing & Plans
+
+- Flat **per-school subscription**, billed **per term** (with annual discount), tiered by student-size band (Free / Starter / Growth / Pro-custom). All modules are included in paid tiers (modularity is for UX, not a paywall maze).
+- Trial on signup; renewal reminders; Paystack payment for the platform subscription or manual bank-transfer recording by platform admin; founding-school discounts.
+- Plan limits enforced server-side (student cap, custom domain, SMS/WhatsApp credit allowances). **Pass-through costs** (SMS/WhatsApp credits, domains) shown transparently as usage/credits, not hidden.
+- Non-payment path: grace period → **read-only** mode (site stays up, data exportable) — never delete data or hold it hostage.
+- Full mechanics are detailed in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md) Phase 7.
+
 ---
 
 ## 6. Domain Model (Initial Sketch)
@@ -167,6 +175,9 @@ Tenant-scoped unless noted; exact schema lives in `backend/prisma/schema.prisma`
 - `Invite` — schoolId, email, role, token, expiresAt, acceptedAt
 - `PasswordResetToken` — userId, channelId, token hash, expiresAt, usedAt (delivered via the verified announcement channel)
 - `AuditLog` — actor, schoolId, action, target, metadata
+- `Plan` — code, name, price per term (NGN), student band, feature flags/allowances
+- `Subscription` — schoolId, planId, status (TRIAL/ACTIVE/PAST_DUE/GRACE/CANCELED), billing cycle, current period, trial end
+- `BillingInvoice` — schoolId, subscriptionId, amount, period, status, payment reference (platform billing, separate from school fee invoices)
 
 **Academic structure**
 - `Class` / `ClassArm` (level, arm/name), `Subject`, `ClassSubject`, `TeachingAssignment` (staffId, classId, subjectId)
@@ -323,7 +334,10 @@ Each phase should leave the app runnable and testable. Exact ordering may shift 
 | **4 — Fees** | Fee items, bulk invoices, Paystack integration + manual payments, receipts, student fee status, finance overview, enforce `resultsFeeGating` in result APIs |
 | **5 — Public site & page builder** | School public site renderer, block-based drag-and-drop page builder, theme settings, subdomain resolution, custom domain flow; wire real `/signup` onboarding |
 | **6 — Admissions & timetable** | Public admissions form, admin pipeline, accepted→student conversion, timetable builder + views |
-| **7 — Real integrations & polish** | Wire real Paystack/Email/SMS/WhatsApp keys, domain/TLS provisioning, platform admin console, hardening, exports, performance, tests |
+| **7 — Billing & plans** | Plans/trials, per-term subscription, Paystack billing + manual recording, plan limits, grace → read-only, pricing page |
+| **8 — Real integrations, hardening & launch** | Live Paystack/email/SMS/WhatsApp/storage, platform admin console, security & QA hardening, deployment, pilot schools |
+
+Detailed task-level checklists, architecture decisions, testing strategy and acceptance criteria live in [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
 
 ---
 
