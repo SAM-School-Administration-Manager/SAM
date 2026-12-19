@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import heroImg from '../../assets/hero.jpg'
 import { BrandMark } from '../Brand'
 
@@ -17,8 +18,8 @@ export function LandingHero() {
           </p>
 
           <div className="flex flex-wrap items-center gap-xl pt-sm">
-            <a
-              href="#/signup"
+            <Link
+              to="/signup"
               className="inline-flex h-12 items-center justify-center gap-sm rounded-full bg-secondary px-xl font-label text-label-lg text-on-secondary shadow-lg shadow-secondary/25 transition-colors duration-150 hover:bg-secondary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
             >
               <span>Launch your school portal</span>
@@ -31,7 +32,7 @@ export function LandingHero() {
                   strokeLinejoin="round"
                 />
               </svg>
-            </a>
+            </Link>
           </div>
         </div>
 

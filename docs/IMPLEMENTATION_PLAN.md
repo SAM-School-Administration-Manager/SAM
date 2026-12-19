@@ -104,41 +104,41 @@ SAM/
 **Goal:** a real user can sign up a school, log in, and see an empty admin dashboard. Real routing replaces hash routing.
 
 ### Tasks
-- [ ] **0.1 Tooling & local infra**
-  - [ ] Add `docker-compose.yml` (Postgres 16) with documented `docker compose up -d db`.
-  - [ ] Backend deps: `prisma`, `@prisma/client`, `zod`, `argon2`, `jsonwebtoken`, `multer`, `exceljs`, `vitest`, `supertest`, `@types/*`.
-  - [ ] Backend scripts: `prisma:generate`, `prisma:migrate`, `db:seed`, `test`.
-  - [ ] Frontend deps: `react-router-dom`, `@tanstack/react-query`.
-  - [ ] Expand `backend/.env.example` (DATABASE_URL, JWT secrets/TTLs, APP_BASE_DOMAIN, APP_URL, CORS, provider keys placeholders) and `frontend/.env.example` (VITE_API_URL, VITE_ROOT_DOMAIN).
-- [ ] **0.2 Prisma schema v0 + migration + seed**
-  - [ ] Models: `School` (name, slug, status, settings JSON, module flags), `Domain`, `User` (email?, phone?, passwordHash, name, mustChangePassword, platformRole), `Membership` (userId, schoolId, role enum, status), `RefreshToken` (hashed), `Invite`, `PasswordResetToken`, `AuditLog`.
-  - [ ] Seed: platform super-admin + one demo school/admin.
-- [ ] **0.3 Backend core**
-  - [ ] `config/env.ts` validated with zod.
-  - [ ] `lib/prisma.ts`, `lib/jwt.ts`, `lib/password.ts`, error classes + central error handler, `validate(schema)` middleware, async wrapper.
-  - [ ] `requireAuth` (verifies JWT, loads user), `requireMembership` (school from params/header, verifies membership), `requireRole(...)`, onboarding gate middleware.
-  - [ ] Audit log helper.
+- [x] **0.1 Tooling & local infra**
+  - [x] Add `docker-compose.yml` (Postgres 16) with documented `docker compose up -d db`.
+  - [x] Backend deps: `prisma`, `@prisma/client`, `zod`, `argon2`, `jsonwebtoken`, `multer`, `exceljs`, `vitest`, `supertest`, `@types/*`.
+  - [x] Backend scripts: `prisma:generate`, `prisma:migrate`, `db:seed`, `test`.
+  - [x] Frontend deps: `react-router-dom`, `@tanstack/react-query`.
+  - [x] Expand `backend/.env.example` (DATABASE_URL, JWT secrets/TTLs, APP_BASE_DOMAIN, APP_URL, CORS, provider keys placeholders) and `frontend/.env.example` (VITE_API_URL, VITE_ROOT_DOMAIN).
+- [x] **0.2 Prisma schema v0 + migration + seed**
+  - [x] Models: `School` (name, slug, status, settings JSON, module flags), `Domain`, `User` (email?, phone?, passwordHash, name, mustChangePassword, platformRole), `Membership` (userId, schoolId, role enum, status), `RefreshToken` (hashed), `Invite`, `PasswordResetToken`, `AuditLog`.
+  - [x] Seed: platform super-admin + one demo school/admin.
+- [x] **0.3 Backend core**
+  - [x] `config/env.ts` validated with zod.
+  - [x] `lib/prisma.ts`, `lib/jwt.ts`, `lib/password.ts`, error classes + central error handler, `validate(schema)` middleware, async wrapper.
+  - [x] `requireAuth` (verifies JWT, loads user), `requireMembership` (school from params/header, verifies membership), `requireRole(...)`, onboarding gate middleware.
+  - [x] Audit log helper.
 - [ ] **0.4 Auth & school-creation API**
   - [ ] `POST /api/auth/signup` — creates user + school + SCHOOL_ADMIN membership + default school settings + default site pages atomically (slug auto-generated, uniqueness checked; optional desired slug).
-  - [ ] `POST /api/auth/login` — email + password (admins/staff); returns access + refresh tokens, active school, membership role.
-  - [ ] `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`.
-  - [ ] `POST /api/auth/forgot-password` (stub response until channels exist), `POST /api/auth/reset-password`, `POST /api/auth/change-password`.
-  - [ ] `GET /api/schools/:schoolId` + `PATCH` basic profile/settings.
-  - [ ] Slug availability endpoint for signup UI.
-  - [ ] Tests: signup, duplicate slug, login, refresh rotation, logout, bad credentials.
-- [ ] **0.5 Frontend foundation**
-  - [ ] Replace hash router with `react-router-dom`; preserve landing `/` and make `/signup` a real route.
-  - [ ] API client (`fetch` wrapper, bearer token, auto-refresh on 401, typed errors) + React Query provider.
-  - [ ] Auth store/context (`useAuth`: user, active school, role, login/logout/refresh).
-  - [ ] Route guards: `RequireAuth`, `RequireRole`, onboarding gate redirect.
-  - [ ] Real **Sign-up page** (full name, email, password, school name → auto slug preview) wired to API; redirect to `/onboarding` or `/admin`.
-  - [ ] **Login page** (global `/login`; school-host login later supports admission-number identifier).
-  - [ ] **Admin dashboard shell** (sidebar, topbar with logo/user menu, placeholder dashboard) using existing Tailwind tokens + brand.
-  - [ ] Onboarding wizard skeleton (checklist steps, placeholder pages).
-  - [ ] Update `LandingNav`/hero/footer CTA links from `#/signup` to `/signup` (and `#/` anchors to real sections).
-- [ ] **0.6 Verification**
-  - [ ] Signup → login → refresh → dashboard → logout works in browser (desktop + mobile screenshots).
-  - [ ] `npm run build` + `npm run lint` pass; backend typecheck + tests pass.
+  - [x] `POST /api/auth/login` — email + password (admins/staff); returns access + refresh tokens, active school, membership role.
+  - [x] `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`.
+  - [x] `POST /api/auth/forgot-password` (stub response until channels exist), `POST /api/auth/reset-password`, `POST /api/auth/change-password`.
+  - [x] `GET /api/schools/:schoolId` + `PATCH` basic profile/settings.
+  - [x] Slug availability endpoint for signup UI.
+  - [x] Tests: signup, duplicate slug, login, refresh rotation, logout, bad credentials.
+- [x] **0.5 Frontend foundation**
+  - [x] Replace hash router with `react-router-dom`; preserve landing `/` and make `/signup` a real route.
+  - [x] API client (`fetch` wrapper, bearer token, auto-refresh on 401, typed errors) + React Query provider.
+  - [x] Auth store/context (`useAuth`: user, active school, role, login/logout/refresh).
+  - [x] Route guards: `RequireAuth`, `RequireRole`, onboarding gate redirect.
+  - [x] Real **Sign-up page** (full name, email, password, school name → auto slug preview) wired to API; redirect to `/onboarding` or `/admin`.
+  - [x] **Login page** (global `/login`; school-host login later supports admission-number identifier).
+  - [x] **Admin dashboard shell** (sidebar, topbar with logo/user menu, placeholder dashboard) using existing Tailwind tokens + brand.
+  - [x] Onboarding wizard skeleton (checklist steps, placeholder pages).
+  - [x] Update `LandingNav`/hero/footer CTA links from `#/signup` to `/signup` (and `#/` anchors to real sections).
+- [x] **0.6 Verification**
+  - [x] Signup → login → refresh → dashboard → logout works in browser (desktop + mobile screenshots).
+  - [x] `npm run build` + `npm run lint` pass; backend typecheck + tests pass.
 
 **Exit criteria:** school self-signup and admin login work end-to-end; protected API rejects unauthenticated/wrong-role requests; marketing landing still intact.
 

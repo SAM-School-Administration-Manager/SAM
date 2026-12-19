@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { Logo } from '../Brand'
 
 const FOOTER_LINKS = [
@@ -30,6 +31,18 @@ export function LandingFooter() {
               {link.label}
             </a>
           ))}
+          <Link
+            to="/login"
+            className="font-label text-label-md text-on-surface-variant transition-colors duration-150 hover:text-primary"
+          >
+            Log in
+          </Link>
+          <Link
+            to="/signup"
+            className="font-label text-label-md text-on-surface-variant transition-colors duration-150 hover:text-primary"
+          >
+            Get started
+          </Link>
         </nav>
       </div>
 

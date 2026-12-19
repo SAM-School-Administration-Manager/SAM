@@ -15,11 +15,12 @@ If the code and the docs disagree, or if two docs disagree, **stop and ask**. Do
 ## 2. Golden rules
 
 1. **Build in phase order.** Each phase must leave the app runnable and testable. Do not jump ahead to a later phase.
-2. **No dead-end UIs.** A feature is not done until it goes schema → API → guard → UI → test.
-3. **Enforce rules server-side.** Forced student onboarding (password change + verified recovery channel), tenant isolation, role scoping, fee-gated results, and plan limits are never UI-only.
-4. **Ask, don't assume.** When the docs leave a decision open, stop and ask the owner. Do not pick a "reasonable default", do not implement both options, and do not record a decision in the docs unless explicitly told to. Current open decisions include: student-phone uniqueness, fee-gating scope, student login routing, root domain, SMS/WhatsApp providers, plan prices/limits, report-card template, and deployment target.
-5. **Do not commit, push, or open PRs unless explicitly asked.** When asked, use the task-ID convention below.
-6. **Secrets stay in `.env`.** Never commit secrets, keys, or real credentials. `.env.example` documents what is required. Never log tokens, passwords, or OTPs in production code (dev mock drivers are the exception).
+2. **Phase gate — stop after every phase.** Build only the current phase. When it is complete and verified, stop and hand it over to the owner to test. Do not start the next phase until the owner has tested it and given corrections or approval. Apply the owner's corrections to the current phase before continuing.
+3. **No dead-end UIs.** A feature is not done until it goes schema → API → guard → UI → test.
+4. **Enforce rules server-side.** Forced student onboarding (password change + verified recovery channel), tenant isolation, role scoping, fee-gated results, and plan limits are never UI-only.
+5. **Ask, don't assume.** When the docs leave a decision open, stop and ask the owner. Do not pick a "reasonable default", do not implement both options, and do not record a decision in the docs unless explicitly told to. Current open decisions include: student-phone uniqueness, fee-gating scope, student login routing, root domain, SMS/WhatsApp providers, plan prices/limits, report-card template, and deployment target.
+6. **Do not commit, push, or open PRs unless explicitly asked.** When asked, use the task-ID convention below.
+7. **Secrets stay in `.env`.** Never commit secrets, keys, or real credentials. `.env.example` documents what is required. Never log tokens, passwords, or OTPs in production code (dev mock drivers are the exception).
 
 ## 3. Task IDs (additive — do not restructure the plan)
 

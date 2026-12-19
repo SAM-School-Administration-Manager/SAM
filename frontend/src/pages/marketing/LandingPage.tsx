@@ -1,13 +1,13 @@
 import { useEffect } from 'react'
-import { LandingCapabilities } from '../components/landing/LandingCapabilities'
-import { LandingFooter } from '../components/landing/LandingFooter'
-import { LandingHero } from '../components/landing/LandingHero'
-import { LandingHowItWorks } from '../components/landing/LandingHowItWorks'
-import { LandingNav } from '../components/landing/LandingNav'
-import { LandingSchoolSites } from '../components/landing/LandingSchoolSites'
-import { LandingWhySam } from '../components/landing/LandingWhySam'
+import { LandingCapabilities } from '../../components/landing/LandingCapabilities'
+import { LandingFooter } from '../../components/landing/LandingFooter'
+import { LandingHero } from '../../components/landing/LandingHero'
+import { LandingHowItWorks } from '../../components/landing/LandingHowItWorks'
+import { LandingNav } from '../../components/landing/LandingNav'
+import { LandingSchoolSites } from '../../components/landing/LandingSchoolSites'
+import { LandingWhySam } from '../../components/landing/LandingWhySam'
 
-export function LandingView() {
+export function LandingPage() {
   useEffect(() => {
     if (window.location.hash === '' || window.location.hash === '#/') {
       window.scrollTo({ top: 0 })
