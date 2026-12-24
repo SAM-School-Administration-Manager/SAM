@@ -1,5 +1,6 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express'
 import { Prisma } from '@prisma/client'
+import multer from 'multer'
 import { ZodError } from 'zod'
 import { AppError } from '../lib/errors.js'
 
@@ -51,6 +52,15 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
       sendError(res, 404, 'NOT_FOUND', 'Record not found')
       return
     }
+  }
+
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      sendError(res, 413, 'FILE_TOO_LARGE', 'The uploaded file must be 5MB or smaller')
+      return
+    }
+    sendError(res, 400, 'UPLOAD_ERROR', 'The file upload could not be processed')
+    return
   }
 
   if (err && typeof err === 'object' && 'type' in err) {

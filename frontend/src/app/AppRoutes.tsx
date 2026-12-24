@@ -1,12 +1,28 @@
 import { Route, Routes } from 'react-router-dom'
 import { AdminLayout } from '../layouts/AdminLayout'
+import { AcademicsPage } from '../pages/admin/AcademicsPage'
+import { CredentialSlipsPage } from '../pages/admin/CredentialSlipsPage'
 import { DashboardPage } from '../pages/admin/DashboardPage'
+import { SchoolSettingsPage } from '../pages/admin/SchoolSettingsPage'
+import { StaffPage } from '../pages/admin/StaffPage'
+import { StudentsPage } from '../pages/admin/StudentsPage'
 import { LandingPage } from '../pages/marketing/LandingPage'
 import { LoginPage } from '../pages/marketing/LoginPage'
 import { SignupPage } from '../pages/marketing/SignupPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage'
-import { RedirectIfAuthenticated, RequireAuth, RequireOnboardingComplete, RequireRole } from './guards'
+import { AcceptInvitePage } from '../pages/staff/AcceptInvitePage'
+import { StaffHomePage } from '../pages/staff/StaffHomePage'
+import { StudentChannelPage } from '../pages/student/StudentChannelPage'
+import { StudentHomePage } from '../pages/student/StudentHomePage'
+import { StudentPasswordPage } from '../pages/student/StudentPasswordPage'
+import {
+  RedirectIfAuthenticated,
+  RequireAuth,
+  RequireOnboardingComplete,
+  RequireRole,
+  RequireStudentOnboardingStep,
+} from './guards'
 
 export function AppRoutes() {
   return (
@@ -28,11 +44,56 @@ export function AppRoutes() {
           </RedirectIfAuthenticated>
         }
       />
+      <Route path="/accept-invite" element={<AcceptInvitePage />} />
       <Route
         path="/onboarding"
         element={
           <RequireAuth>
             <OnboardingPage />
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/student/onboarding/password"
+        element={
+          <RequireAuth>
+            <RequireStudentOnboardingStep step="password">
+              <StudentPasswordPage />
+            </RequireStudentOnboardingStep>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/student/onboarding/channel"
+        element={
+          <RequireAuth>
+            <RequireStudentOnboardingStep step="channel">
+              <StudentChannelPage />
+            </RequireStudentOnboardingStep>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/student"
+        element={
+          <RequireAuth>
+            <RequireOnboardingComplete>
+              <RequireRole roles={['STUDENT']}>
+                <StudentHomePage />
+              </RequireRole>
+            </RequireOnboardingComplete>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/staff"
+        element={
+          <RequireAuth>
+            <RequireOnboardingComplete>
+              <RequireRole roles={['STAFF']}>
+                <StaffHomePage />
+              </RequireRole>
+            </RequireOnboardingComplete>
           </RequireAuth>
         }
       />
@@ -49,6 +110,11 @@ export function AppRoutes() {
         }
       >
         <Route index element={<DashboardPage />} />
+        <Route path="settings" element={<SchoolSettingsPage />} />
+        <Route path="academics" element={<AcademicsPage />} />
+        <Route path="students" element={<StudentsPage />} />
+        <Route path="students/credentials" element={<CredentialSlipsPage />} />
+        <Route path="staff" element={<StaffPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

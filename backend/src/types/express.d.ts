@@ -5,6 +5,7 @@ declare global {
     interface Request {
       authUser?: {
         id: string
+        username?: string | null
         email: string | null
         phone: string | null
         name: string

@@ -16,6 +16,12 @@ const schoolSelect = {
   updatedAt: true,
 } as const
 
+function asObject(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {}
+}
+
 export async function getSchool(schoolId: string) {
   const school = await prisma.school.findUnique({ where: { id: schoolId }, select: schoolSelect })
   if (!school) {
@@ -27,25 +33,29 @@ export async function getSchool(schoolId: string) {
 export async function updateSchool(schoolId: string, actorUserId: string, input: UpdateSchoolInput) {
   const current = await prisma.school.findUnique({
     where: { id: schoolId },
-    select: { settings: true },
+    select: { settings: true, modules: true },
   })
   if (!current) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
   }
 
-  const currentSettings =
-    typeof current.settings === 'object' && current.settings !== null && !Array.isArray(current.settings)
-      ? (current.settings as Record<string, unknown>)
-      : {}
+  const currentSettings = asObject(current.settings)
+  const currentModules = asObject(current.modules)
 
   const settingsUpdates = input.settings
-    ? Object.fromEntries(
-        Object.entries(input.settings).filter(([, value]) => value !== undefined),
-      )
+    ? Object.fromEntries(Object.entries(input.settings).filter(([, value]) => value !== undefined))
     : undefined
+  const moduleUpdates = input.modules
+    ? Object.fromEntries(Object.entries(input.modules).filter(([, value]) => value !== undefined))
+    : undefined
+
   const nextSettings =
     settingsUpdates && Object.keys(settingsUpdates).length > 0
       ? { ...currentSettings, ...settingsUpdates }
+      : undefined
+  const nextModules =
+    moduleUpdates && Object.keys(moduleUpdates).length > 0
+      ? { ...currentModules, ...moduleUpdates }
       : undefined
 
   const changedFields: string[] = []
@@ -55,6 +65,11 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       changedFields.push(`settings.${key}`)
     }
   }
+  if (moduleUpdates) {
+    for (const key of Object.keys(moduleUpdates)) {
+      changedFields.push(`modules.${key}`)
+    }
+  }
 
   return prisma.$transaction(async (tx) => {
     const school = await tx.school.update({
@@ -62,6 +77,7 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(nextSettings !== undefined ? { settings: nextSettings as Prisma.InputJsonValue } : {}),
+        ...(nextModules !== undefined ? { modules: nextModules as Prisma.InputJsonValue } : {}),
       },
       select: schoolSelect,
     })

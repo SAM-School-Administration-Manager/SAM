@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../components/Brand'
 import {
   IconAdmissions,
+  IconCalendar,
   IconClose,
   IconFees,
   IconMenu,
@@ -21,10 +22,21 @@ type ModuleLink = {
   phase: string
 }
 
-const MODULE_LINKS: ModuleLink[] = [
+const WORKSPACE_LINKS: Array<{
+  label: string
+  to: string
+  icon: (props: { className?: string }) => React.JSX.Element
+  end?: boolean
+}> = [
+  { label: 'Overview', to: '/admin', icon: IconOverview, end: true },
+  { label: 'School settings', to: '/admin/settings', icon: IconSite },
+  { label: 'Academics', to: '/admin/academics', icon: IconCalendar },
+  { label: 'Students', to: '/admin/students', icon: IconUsers },
+  { label: 'Staff', to: '/admin/staff', icon: IconStaff },
+]
+
+const UPCOMING_MODULES: ModuleLink[] = [
   { label: 'Admissions', icon: IconAdmissions, phase: 'Phase 6' },
-  { label: 'Students', icon: IconUsers, phase: 'Phase 1' },
-  { label: 'Staff', icon: IconStaff, phase: 'Phase 1' },
   { label: 'Fees', icon: IconFees, phase: 'Phase 4' },
   { label: 'Notices', icon: IconNotices, phase: 'Phase 2' },
   { label: 'School site', icon: IconSite, phase: 'Phase 5' },
@@ -67,26 +79,32 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         <p className="px-sm pb-xs pt-sm font-label text-label-sm uppercase text-on-surface-variant">
           Workspace
         </p>
-        <NavLink
-          to="/admin"
-          end
-          onClick={onNavigate}
-          className={({ isActive }) =>
-            `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-              isActive
-                ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
-                : 'text-on-surface hover:bg-surface-container-low'
-            }`
-          }
-        >
-          <IconOverview className="h-[18px] w-[18px]" />
-          Overview
-        </NavLink>
+        {WORKSPACE_LINKS.map((item) => {
+          const Icon = item.icon
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isActive
+                    ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+                    : 'text-on-surface hover:bg-surface-container-low'
+                }`
+              }
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              {item.label}
+            </NavLink>
+          )
+        })}
 
         <p className="px-sm pb-xs pt-lg font-label text-label-sm uppercase text-on-surface-variant">
-          Modules
+          Coming later
         </p>
-        {MODULE_LINKS.map((item) => {
+        {UPCOMING_MODULES.map((item) => {
           const Icon = item.icon
           return (
             <div
@@ -125,8 +143,17 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   )
 }
 
+const PAGE_LABELS: Array<{ path: string; label: string }> = [
+  { path: '/admin/students/credentials', label: 'Credential slips' },
+  { path: '/admin/settings', label: 'School settings' },
+  { path: '/admin/academics', label: 'Academics' },
+  { path: '/admin/students', label: 'Students' },
+  { path: '/admin/staff', label: 'Staff' },
+]
+
 export function AdminLayout() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { activeSchool, user, logout } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -219,7 +246,9 @@ export function AdminLayout() {
               <span aria-hidden="true" className="text-outline">
                 /
               </span>
-              <span className="text-on-surface-variant">Overview</span>
+              <span className="text-on-surface-variant">
+                {PAGE_LABELS.find((item) => location.pathname === item.path)?.label ?? 'Overview'}
+              </span>
             </p>
           </div>
 

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { FullPageLoader } from '../components/ui/FullPageLoader'
 import type { MembershipRole } from '../lib/types'
+import { roleHomePath, studentOnboardingPath } from '../lib/routing'
 import { useAuth } from '../lib/useAuth'
 
 export function RequireAuth({ children }: { children: ReactNode }) {
@@ -19,12 +20,12 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
 export function RedirectIfAuthenticated({
   children,
-  to = '/admin',
+  to,
 }: {
   children: ReactNode
   to?: string
 }) {
-  const { status, user } = useAuth()
+  const { status, user, activeSchool, onboardingRequired } = useAuth()
   const location = useLocation()
   const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname
 
@@ -32,17 +33,24 @@ export function RedirectIfAuthenticated({
     return <FullPageLoader label="Checking your session…" />
   }
   if (status === 'authenticated') {
+    if (activeSchool?.role === 'STUDENT' && onboardingRequired) {
+      return <Navigate to={studentOnboardingPath(user)} replace />
+    }
     if (user?.mustChangePassword) {
       return <Navigate to="/onboarding" replace />
     }
-    const destination = from && from !== '/login' && from !== '/signup' ? from : to
+    const fallback = to ?? roleHomePath(activeSchool, user)
+    const destination = from && from !== '/login' && from !== '/signup' ? from : fallback
     return <Navigate to={destination} replace />
   }
   return children
 }
 
 export function RequireOnboardingComplete({ children }: { children: ReactNode }) {
-  const { user } = useAuth()
+  const { user, activeSchool, onboardingRequired } = useAuth()
+  if (activeSchool?.role === 'STUDENT' && onboardingRequired) {
+    return <Navigate to={studentOnboardingPath(user)} replace />
+  }
   if (user?.mustChangePassword) {
     return <Navigate to="/onboarding" replace />
   }
@@ -62,7 +70,39 @@ export function RequireRole({
     return <Navigate to="/onboarding" replace />
   }
   if (!activeSchool || !roles.includes(activeSchool.role)) {
-    return <Navigate to="/onboarding" replace />
+    return <Navigate to={roleHomePath(activeSchool, user)} replace />
+  }
+  return children
+}
+
+export function RequireStudentOnboardingStep({
+  step,
+  children,
+}: {
+  step: 'password' | 'channel'
+  children: ReactNode
+}) {
+  const { user, activeSchool, onboardingRequired } = useAuth()
+
+  if (activeSchool?.role !== 'STUDENT') {
+    return <Navigate to={roleHomePath(activeSchool, user)} replace />
+  }
+  if (step === 'password') {
+    if (!user?.mustChangePassword) {
+      return (
+        <Navigate
+          to={onboardingRequired ? '/student/onboarding/channel' : '/student'}
+          replace
+        />
+      )
+    }
+    return children
+  }
+  if (user?.mustChangePassword) {
+    return <Navigate to="/student/onboarding/password" replace />
+  }
+  if (!onboardingRequired) {
+    return <Navigate to="/student" replace />
   }
   return children
 }

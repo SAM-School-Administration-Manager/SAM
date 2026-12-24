@@ -7,27 +7,41 @@ import { schoolHostname } from '../../lib/slug'
 import type { SchoolDetail } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
 
-const SETUP_STEPS = [
+const SETUP_STEPS: Array<{
+  title: string
+  detail: string
+  done: boolean
+  to?: string
+  action?: string
+}> = [
   { title: 'Create account & school', detail: 'Done — your workspace is ready.', done: true },
   {
     title: 'Configure school profile & modules',
-    detail: 'Profile details, colours and module toggles arrive in Phase 1.',
+    detail: 'Update school details, colours and the modules enabled for your school.',
     done: false,
+    to: '/admin/settings',
+    action: 'Open settings',
   },
   {
     title: 'Set up classes, terms & subjects',
-    detail: 'Academic structure arrives in Phase 1.',
+    detail: 'Add sessions, terms, class arms and subjects for records and results.',
     done: false,
+    to: '/admin/academics',
+    action: 'Open academics',
   },
   {
-    title: 'Import students & print credential slips',
-    detail: 'Excel import and onboarding queues arrive in Phase 1.',
+    title: 'Add students & print credential slips',
+    detail: 'Add manually or import from Excel, then print credential slips.',
     done: false,
+    to: '/admin/students',
+    action: 'Open students',
   },
   {
     title: 'Invite staff & assign classes',
-    detail: 'Invites and teaching assignments arrive in Phase 1.',
+    detail: 'Send teacher invites and assign their classes and subjects.',
     done: false,
+    to: '/admin/staff',
+    action: 'Open staff',
   },
   {
     title: 'Publish your school website',
@@ -68,7 +82,7 @@ export function DashboardPage() {
             Welcome, {user?.name?.split(' ')[0] || 'there'}
           </h1>
           <p className="mt-xs font-body text-body-md text-on-surface-variant">
-            This is your school admin shell. Modules unlock as each phase of SAM is built.
+            Manage your school profile, academic setup, student records and staff.
           </p>
         </div>
         <Link
@@ -230,12 +244,20 @@ export function DashboardPage() {
               >
                 {step.done ? '✓' : index + 1}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-label text-label-md text-on-surface">{step.title}</p>
                 <p className="mt-[2px] font-body text-body-sm text-on-surface-variant">
                   {step.detail}
                 </p>
               </div>
+              {!step.done && step.to && (
+                <Link
+                  to={step.to}
+                  className="inline-flex h-9 shrink-0 items-center justify-center rounded-full border border-primary/70 bg-surface px-md font-label text-label-sm text-primary transition-colors hover:bg-primary hover:text-on-primary"
+                >
+                  {step.action ?? 'Open'}
+                </Link>
+              )}
             </li>
           ))}
         </ol>

@@ -31,10 +31,25 @@ export const signupSchema = z.object({
 
 export type SignupInput = z.infer<typeof signupSchema>
 
-export const loginSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(1, 'Password is required').max(128),
-})
+export const loginSchema = z
+  .object({
+    email: emailSchema.optional(),
+    identifier: z.string().trim().min(1, 'Admission number is required').max(60).optional(),
+    schoolSlug: schoolSlugSchema.optional(),
+    password: z.string().min(1, 'Password is required').max(128),
+  })
+  .refine((data) => Boolean(data.email) || Boolean(data.identifier), {
+    message: 'Enter your email address or admission number',
+    path: ['email'],
+  })
+  .refine((data) => !(data.email && data.identifier), {
+    message: 'Provide either an email address or an admission number, not both',
+    path: ['identifier'],
+  })
+  .refine((data) => !data.identifier || Boolean(data.schoolSlug), {
+    message: 'School URL is required for student login',
+    path: ['schoolSlug'],
+  })
 
 export type LoginInput = z.infer<typeof loginSchema>
 
@@ -68,3 +83,11 @@ export const resetPasswordSchema = z.object({
 })
 
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>
+
+export const acceptInviteSchema = z.object({
+  token: z.string().trim().min(1, 'Invite token is required'),
+  name: z.string().trim().min(2, 'Name must be at least 2 characters').max(100, 'Name is too long'),
+  password: passwordSchema,
+})
+
+export type AcceptInviteInput = z.infer<typeof acceptInviteSchema>

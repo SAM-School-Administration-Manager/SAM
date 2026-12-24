@@ -6,6 +6,7 @@ import { verifyAccessToken } from '../lib/jwt.js'
 
 const authUserSelect = {
   id: true,
+  username: true,
   email: true,
   phone: true,
   name: true,
@@ -82,12 +83,29 @@ export function requireRole(...roles: MembershipRole[]): RequestHandler {
   }
 }
 
-export function requireOnboardingComplete(req: Request, _res: Response, next: NextFunction): void {
+export async function requireOnboardingComplete(
+  req: Request,
+  _res: Response,
+  next: NextFunction,
+): Promise<void> {
   if (!req.authUser) {
     throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required')
   }
   if (req.authUser.mustChangePassword) {
     throw new AppError(403, 'ONBOARDING_REQUIRED', 'Complete onboarding before continuing')
+  }
+  if (req.membership?.role === 'STUDENT') {
+    const verifiedChannel = await prisma.channelLink.findFirst({
+      where: {
+        userId: req.authUser.id,
+        schoolId: req.membership.schoolId,
+        verifiedAt: { not: null },
+      },
+      select: { id: true },
+    })
+    if (!verifiedChannel) {
+      throw new AppError(403, 'ONBOARDING_REQUIRED', 'Complete onboarding before continuing')
+    }
   }
   next()
 }

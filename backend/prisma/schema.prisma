@@ -38,6 +38,34 @@ enum DomainStatus {
   FAILED
 }
 
+enum Gender {
+  MALE
+  FEMALE
+  OTHER
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ChannelType {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum ChannelRelationship {
+  SELF
+  GUARDIAN
+}
+
+enum ImportJobStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 model School {
   id        String       @id @default(cuid())
   name      String
@@ -48,10 +76,21 @@ model School {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  domains     Domain[]
-  memberships Membership[]
-  invites     Invite[]
-  auditLogs   AuditLog[]
+  domains             Domain[]
+  memberships         Membership[]
+  invites             Invite[]
+  auditLogs           AuditLog[]
+  sessions            AcademicSession[]
+  terms               Term[]
+  classArms           ClassArm[]
+  subjects            Subject[]
+  classSubjects       ClassSubject[]
+  teachingAssignments TeachingAssignment[]
+  students            StudentProfile[]
+  staffProfiles       StaffProfile[]
+  channels            AnnouncementChannel[]
+  channelLinks        ChannelLink[]
+  importJobs          ImportJob[]
 }
 
 model Domain {
@@ -70,6 +109,7 @@ model Domain {
 
 model User {
   id                 String        @id @default(cuid())
+  username           String?
   email              String?       @unique
   phone              String?
   name               String
@@ -84,6 +124,13 @@ model User {
   passwordResetTokens PasswordResetToken[]
   invitesSent         Invite[]               @relation("InviteInviter")
   auditLogs           AuditLog[]             @relation("AuditActor")
+  studentProfile      StudentProfile?
+  staffProfiles       StaffProfile[]
+  channelLinks        ChannelLink[]
+  teachingAssignments TeachingAssignment[]
+  importJobs          ImportJob[]
+
+  @@index([username])
 }
 
 model Membership {
@@ -124,6 +171,7 @@ model Invite {
   invitedById String?
   expiresAt   DateTime
   acceptedAt  DateTime?
+  revokedAt   DateTime?
   createdAt   DateTime       @default(now())
 
   school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -160,4 +208,201 @@ model AuditLog {
 
   @@index([schoolId, createdAt])
   @@index([actorUserId])
+}
+
+model AcademicSession {
+  id        String    @id @default(cuid())
+  schoolId  String
+  name      String
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  terms  Term[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model Term {
+  id        String    @id @default(cuid())
+  schoolId  String
+  sessionId String
+  name      String
+  startDate DateTime? @db.Date
+  endDate   DateTime? @db.Date
+  isCurrent Boolean   @default(false)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  school  School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, name])
+  @@index([schoolId])
+  @@index([schoolId, isCurrent])
+}
+
+model ClassArm {
+  id        String   @id @default(cuid())
+  schoolId  String
+  level     String
+  arm       String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school      School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  subjects    ClassSubject[]
+  students    StudentProfile[]
+  assignments TeachingAssignment[]
+
+  @@unique([schoolId, level, arm])
+  @@index([schoolId])
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  schoolId  String
+  name      String
+  code      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school        School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classSubjects ClassSubject[]
+  assignments   TeachingAssignment[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model ClassSubject {
+  id         String   @id @default(cuid())
+  schoolId   String
+  classArmId String
+  subjectId  String
+  createdAt  DateTime @default(now())
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classArm ClassArm @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  subject  Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([classArmId, subjectId])
+  @@index([schoolId])
+}
+
+model TeachingAssignment {
+  id          String   @id @default(cuid())
+  schoolId    String
+  staffUserId String
+  classArmId  String
+  subjectId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  staff    User     @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  classArm ClassArm @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  subject  Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([staffUserId, classArmId, subjectId])
+  @@index([schoolId])
+}
+
+model StudentProfile {
+  id             String        @id @default(cuid())
+  schoolId       String
+  userId         String        @unique
+  admissionNo    String
+  classArmId     String
+  phone          String
+  gender         Gender?
+  dob            DateTime?     @db.Date
+  guardianName   String?
+  guardianPhone  String?
+  guardianEmail  String?
+  status         StudentStatus @default(ACTIVE)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classArm ClassArm @relation(fields: [classArmId], references: [id], onDelete: Restrict)
+
+  @@unique([schoolId, admissionNo])
+  @@unique([schoolId, phone])
+  @@index([schoolId])
+  @@index([classArmId])
+}
+
+model StaffProfile {
+  id            String   @id @default(cuid())
+  schoolId      String
+  userId        String
+  phone         String?
+  qualifications String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, schoolId])
+  @@index([schoolId])
+}
+
+model AnnouncementChannel {
+  id         String      @id @default(cuid())
+  schoolId   String
+  type       ChannelType
+  value      String
+  verifiedAt DateTime?
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  school School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  links  ChannelLink[]
+
+  @@unique([schoolId, type, value])
+  @@index([schoolId])
+}
+
+model ChannelLink {
+  id                     String              @id @default(cuid())
+  schoolId               String
+  channelId              String
+  userId                 String
+  relationship           ChannelRelationship @default(SELF)
+  verifiedAt             DateTime?
+  verificationTokenHash  String?
+  verificationExpiresAt  DateTime?
+  createdAt              DateTime            @default(now())
+  updatedAt              DateTime            @updatedAt
+
+  school  School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  channel AnnouncementChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([schoolId])
+  @@index([userId, schoolId])
+}
+
+model ImportJob {
+  id          String          @id @default(cuid())
+  schoolId    String
+  createdById String?
+  fileName    String
+  fileSize    Int
+  status      ImportJobStatus @default(PROCESSING)
+  report      Json?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([schoolId])
 }

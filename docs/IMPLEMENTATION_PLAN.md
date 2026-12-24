@@ -118,8 +118,8 @@ SAM/
   - [x] `lib/prisma.ts`, `lib/jwt.ts`, `lib/password.ts`, error classes + central error handler, `validate(schema)` middleware, async wrapper.
   - [x] `requireAuth` (verifies JWT, loads user), `requireMembership` (school from params/header, verifies membership), `requireRole(...)`, onboarding gate middleware.
   - [x] Audit log helper.
-- [ ] **0.4 Auth & school-creation API**
-  - [ ] `POST /api/auth/signup` — creates user + school + SCHOOL_ADMIN membership + default school settings + default site pages atomically (slug auto-generated, uniqueness checked; optional desired slug).
+- [x] **0.4 Auth & school-creation API**
+  - [x] `POST /api/auth/signup` — creates user + school + SCHOOL_ADMIN membership + default school settings + default site pages atomically (slug auto-generated, uniqueness checked; optional desired slug).
   - [x] `POST /api/auth/login` — email + password (admins/staff); returns access + refresh tokens, active school, membership role.
   - [x] `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`.
   - [x] `POST /api/auth/forgot-password` (stub response until channels exist), `POST /api/auth/reset-password`, `POST /api/auth/change-password`.
@@ -149,39 +149,39 @@ SAM/
 **Goal:** a school can configure classes/terms/subjects, import students from Excel with credentials, invite teachers and assign them, and a student's first login forces password change + verification of a recovery/announcement channel. Admin can reset a locked-out student's password to phone number.
 
 ### Tasks
-- [ ] **1.1 Schema additions**
-  - [ ] `AcademicSession`, `Term` (current flag), `ClassArm` (level, arm/name), `Subject`, `ClassSubject`, `TeachingAssignment` (staffUserId, classArmId, subjectId).
-  - [ ] `StudentProfile` (userId, admissionNo, classArmId, phone, gender, DOB, guardian, status) with unique `(schoolId, admissionNo)`.
-  - [ ] `StaffProfile`.
-  - [ ] `AnnouncementChannel` (schoolId, type EMAIL/SMS/WHATSAPP, value, verifiedAt, verification token/OTP) + `ChannelLink` (channel ↔ user, relationship) — the recovery/announcement channel entity.
-  - [ ] `ImportJob` (file meta, status, report JSON).
-  - [ ] User onboarding fields (or derive): `mustChangePassword`, recovery channel requirement via ChannelLink existence.
-- [ ] **1.2 Admin setup APIs + UI**
-  - [ ] School settings: profile (name, logo upload or URL, colours/theme base, contact, MGT emails), module toggles (`results`, `fees`, `announcements`, `admissions`, `timetable`, `website`).
-  - [ ] Sessions & terms CRUD (set current term); classes/arms CRUD; subjects CRUD.
-  - [ ] Clean admin section navigation + tables/forms.
-- [ ] **1.3 Student Excel import**
-  - [ ] Template download endpoint (`GET /api/schools/:schoolId/students/import/template` → Excel with required phone column, sample rows, instructions sheet).
-  - [ ] Parse upload (`POST .../import/validate` → returns rows, per-row errors: missing/invalid phone, duplicate admission no, unknown class, duplicate phone policy; nothing persisted).
-  - [ ] Commit (`POST .../import/commit`) with `ImportJob`; creates `User` (username = admission no, initial password = phone number via argon2), `StudentProfile`, membership STUDENT, `mustChangePassword = true`.
-  - [ ] Credential slips export (Excel + printable view/PDF-friendly) with admission no + phone/initial password note.
-  - [ ] Phone-number handling: validate Nigerian/international format; decide/document uniqueness or shared-phone behavior (see Open Decisions).
-- [ ] **1.4 Student roster UI**
-  - [ ] List/filter by class, search; add/edit student manually; deactivate/re-enable; view credentials (audit log for viewing/resets).
-  - [ ] **Admin fallback reset** (`POST /api/schools/:schoolId/students/:id/reset-password`): sets password to student's phone, `mustChangePassword = true`, revokes refresh tokens, writes audit log; UI button with confirmation.
-- [ ] **1.5 Staff invites & assignments**
-  - [ ] `POST .../staff/invites` (email, role STAFF) → invite token + dev email adapter (log to console / file in dev); list pending/revoked; resend/revoke.
-  - [ ] Invite acceptance page `/accept-invite?token=...`: set name + password → creates/attaches user + membership; invalidates invite.
-  - [ ] Staff list UI + teaching assignment UI (class arm + subject per staff).
-- [ ] **1.6 Student first-login onboarding (mandatory)**
-  - [ ] Student login with **admission number + password** (school context resolved from host, or explicit school slug on global login).
-  - [ ] Restricted onboarding routes: `/student/onboarding/password` then `/student/onboarding/channel`.
-  - [ ] Backend gate: while `mustChangePassword` **or** no verified recovery channel, all API endpoints except change-password, channel add/verify/resend, me, logout are rejected (`403 ONBOARDING_REQUIRED`).
-  - [ ] Change password: validates new password policy, sets `mustChangePassword = false`, revokes other sessions (optional).
-  - [ ] Recovery channel verification: add email or phone/WhatsApp → send OTP via dev adapter (expose dev OTP in server logs / dev response) → verify → channel verified + linked; allow adding more later.
-  - [ ] Complete onboarding → redirect to student portal shell.
+- [x] **1.1 Schema additions**
+  - [x] `AcademicSession`, `Term` (current flag), `ClassArm` (level, arm/name), `Subject`, `ClassSubject`, `TeachingAssignment` (staffUserId, classArmId, subjectId).
+  - [x] `StudentProfile` (userId, admissionNo, classArmId, phone, gender, DOB, guardian, status) with unique `(schoolId, admissionNo)`.
+  - [x] `StaffProfile`.
+  - [x] `AnnouncementChannel` (schoolId, type EMAIL/SMS/WHATSAPP, value, verifiedAt, verification token/OTP) + `ChannelLink` (channel ↔ user, relationship) — the recovery/announcement channel entity.
+  - [x] `ImportJob` (file meta, status, report JSON).
+  - [x] User onboarding fields (or derive): `mustChangePassword`, recovery channel requirement via ChannelLink existence.
+- [x] **1.2 Admin setup APIs + UI**
+  - [x] School settings: profile (name, logo upload or URL, colours/theme base, contact, MGT emails), module toggles (`results`, `fees`, `announcements`, `admissions`, `timetable`, `website`).
+  - [x] Sessions & terms CRUD (set current term); classes/arms CRUD; subjects CRUD.
+  - [x] Clean admin section navigation + tables/forms.
+- [x] **1.3 Student Excel import**
+  - [x] Template download endpoint (`GET /api/schools/:schoolId/students/import/template` → Excel with required phone column, sample rows, instructions sheet).
+  - [x] Parse upload (`POST .../import/validate` → returns rows, per-row errors: missing/invalid phone, duplicate admission no, unknown class, duplicate phone policy; nothing persisted).
+  - [x] Commit (`POST .../import/commit`) with `ImportJob`; creates `User` (username = admission no, initial password = phone number via argon2), `StudentProfile`, membership STUDENT, `mustChangePassword = true`.
+  - [x] Credential slips export (Excel + printable view/PDF-friendly) with admission no + phone/initial password note.
+  - [x] Phone-number handling: validate Nigerian/international format; decide/document uniqueness or shared-phone behavior (see Open Decisions).
+- [x] **1.4 Student roster UI**
+  - [x] List/filter by class, search; add/edit student manually; deactivate/re-enable; view credentials (audit log for viewing/resets).
+  - [x] **Admin fallback reset** (`POST /api/schools/:schoolId/students/:id/reset-password`): sets password to student's phone, `mustChangePassword = true`, revokes refresh tokens, writes audit log; UI button with confirmation.
+- [x] **1.5 Staff invites & assignments**
+  - [x] `POST .../staff/invites` (email, role STAFF) → invite token + dev email adapter (log to console / file in dev); list pending/revoked; resend/revoke.
+  - [x] Invite acceptance page `/accept-invite?token=...`: set name + password → creates/attaches user + membership; invalidates invite.
+  - [x] Staff list UI + teaching assignment UI (class arm + subject per staff).
+- [x] **1.6 Student first-login onboarding (mandatory)**
+  - [x] Student login with **admission number + password** (school context resolved from host, or explicit school slug on global login).
+  - [x] Restricted onboarding routes: `/student/onboarding/password` then `/student/onboarding/channel`.
+  - [x] Backend gate: while `mustChangePassword` **or** no verified recovery channel, all API endpoints except change-password, channel add/verify/resend, me, logout are rejected (`403 ONBOARDING_REQUIRED`).
+  - [x] Change password: validates new password policy, sets `mustChangePassword = false`, revokes other sessions (optional).
+  - [x] Recovery channel verification: add email or phone/WhatsApp → send OTP via dev adapter (expose dev OTP in server logs / dev response) → verify → channel verified + linked; allow adding more later.
+  - [x] Complete onboarding → redirect to student portal shell.
 - [ ] **1.7 Tests & verification**
-  - [ ] Integration tests: import validation errors, successful import, login as student, gate blocks results/me portal endpoints pre-onboarding, forced change-password, channel verify unblocks, admin fallback reset forces change again.
+  - [x] Integration tests: import validation errors, successful import, login as student, gate blocks results/me portal endpoints pre-onboarding, forced change-password, channel verify unblocks, admin fallback reset forces change again.
   - [ ] Browser walkthrough with screenshots (admin import, credential slip, student onboarding).
 
 **Exit criteria:** end-to-end school setup + student import + student first login + teacher invite/accept + assignment works; onboarding gate enforced in API tests.

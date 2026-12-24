@@ -8,7 +8,14 @@ import { schoolHostname } from '../../lib/slug'
 import { useAuth } from '../../lib/useAuth'
 import { AuthLayout, authActionLinkClass } from '../../layouts/AuthLayout'
 
-const ONBOARDING_STEPS = [
+const ONBOARDING_STEPS: Array<{
+  title: string
+  detail: string
+  phase: string
+  done: boolean
+  to?: string
+  action?: string
+}> = [
   {
     title: 'Create your account & school workspace',
     detail: 'Your admin account, school record and subdomain are ready.',
@@ -18,26 +25,34 @@ const ONBOARDING_STEPS = [
   {
     title: 'Complete your school profile',
     detail: 'Logo, colours, contact details and module toggles.',
-    phase: 'Phase 1',
+    phase: 'Available',
     done: false,
+    to: '/admin/settings',
+    action: 'Settings',
   },
   {
     title: 'Set up sessions, terms, classes & subjects',
     detail: 'Academic structure your records and results depend on.',
-    phase: 'Phase 1',
+    phase: 'Available',
     done: false,
+    to: '/admin/academics',
+    action: 'Academics',
   },
   {
     title: 'Import students & print credential slips',
     detail: 'Bulk Excel import with admission numbers and phone numbers.',
-    phase: 'Phase 1',
+    phase: 'Available',
     done: false,
+    to: '/admin/students',
+    action: 'Students',
   },
   {
     title: 'Invite staff & assign classes',
     detail: 'Email invites for teachers and their teaching assignments.',
-    phase: 'Phase 1',
+    phase: 'Available',
     done: false,
+    to: '/admin/staff',
+    action: 'Staff',
   },
   {
     title: 'Publish your school website',
@@ -258,15 +273,25 @@ export function OnboardingPage() {
                   </p>
                 </div>
               </div>
-              <span
-                className={`shrink-0 rounded-full px-sm py-[2px] font-label text-[11px] uppercase tracking-wide ${
-                  step.done
-                    ? 'bg-success/10 text-success'
-                    : 'bg-surface-container-high text-on-surface-variant'
-                }`}
-              >
-                {step.phase}
-              </span>
+              <div className="flex shrink-0 items-center gap-sm">
+                <span
+                  className={`rounded-full px-sm py-[2px] font-label text-[11px] uppercase tracking-wide ${
+                    step.done
+                      ? 'bg-success/10 text-success'
+                      : 'bg-surface-container-high text-on-surface-variant'
+                  }`}
+                >
+                  {step.phase}
+                </span>
+                {!step.done && step.to && (
+                  <Link
+                    to={step.to}
+                    className="inline-flex h-9 items-center justify-center rounded-full border border-primary/70 bg-surface px-md font-label text-label-sm text-primary transition-colors hover:bg-primary hover:text-on-primary"
+                  >
+                    {step.action ?? 'Open'}
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ol>

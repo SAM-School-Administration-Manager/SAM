@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { requireAuth } from '../../middleware/auth.js'
 import { validateBody } from '../../middleware/validate.js'
 import {
+  acceptInviteSchema,
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
@@ -51,4 +52,14 @@ authRouter.post('/forgot-password', validateBody(forgotPasswordSchema), async (r
 authRouter.post('/reset-password', validateBody(resetPasswordSchema), async (req, res) => {
   const result = await authService.resetPassword(req.body.token, req.body.password)
   res.status(200).json(result)
+})
+
+authRouter.get('/invites/:token', async (req, res) => {
+  const result = await authService.getInvite(req.params.token)
+  res.status(200).json(result)
+})
+
+authRouter.post('/accept-invite', validateBody(acceptInviteSchema), async (req, res) => {
+  const result = await authService.acceptInvite(req.body)
+  res.status(201).json(result)
 })

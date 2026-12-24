@@ -91,8 +91,9 @@ type RequestOptions = {
 
 async function send(path: string, options: RequestOptions): Promise<Response> {
   const { method = 'GET', body, auth = true } = options
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) {
+  if (body !== undefined && !isFormData) {
     headers['Content-Type'] = 'application/json'
   }
   if (auth) {
@@ -104,7 +105,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
   return fetch(`${API_URL}${path}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: body === undefined ? undefined : isFormData ? (body as FormData) : JSON.stringify(body),
   })
 }
 
@@ -159,4 +160,60 @@ export async function apiFetch<T>(
   }
 
   return (await response.json()) as T
+}
+
+export type DownloadResult = {
+  blob: Blob
+  filename: string
+}
+
+function filenameFromDisposition(value: string | null): string {
+  if (!value) return 'download'
+  const match = /filename\*?=(?:UTF-8''|")?([^";]+)/i.exec(value)
+  if (!match?.[1]) return 'download'
+  try {
+    return decodeURIComponent(match[1].replace(/"$/, ''))
+  } catch {
+    return match[1].replace(/"$/, '')
+  }
+}
+
+export async function apiDownload(path: string, retried = false): Promise<DownloadResult> {
+  if (!getAccessToken() && getRefreshToken()) {
+    const refreshed = await refreshTokens()
+    if (!refreshed) {
+      throw new ApiError(401, 'UNAUTHENTICATED', 'Session expired')
+    }
+  }
+
+  const headers: Record<string, string> = { Accept: 'application/octet-stream' }
+  const token = getAccessToken()
+  if (token) headers.Authorization = `Bearer ${token}`
+
+  const response = await fetch(`${API_URL}${path}`, { headers })
+
+  if (response.status === 401 && !retried && getRefreshToken()) {
+    const refreshed = await refreshTokens()
+    if (refreshed) return apiDownload(path, true)
+  }
+
+  if (!response.ok) {
+    throw await parseError(response)
+  }
+
+  return {
+    blob: await response.blob(),
+    filename: filenameFromDisposition(response.headers.get('Content-Disposition')),
+  }
+}
+
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
 }

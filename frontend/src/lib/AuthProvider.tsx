@@ -3,13 +3,22 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { apiFetch, setSessionExpiredHandler } from './api'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './auth-context'
 import { clearTokens, getRefreshToken, setTokens } from './tokenStore'
-import type { AuthUser, MePayload, SchoolSummary, SessionPayload, SignupInput } from './types'
+import type {
+  AcceptInviteInput,
+  AuthUser,
+  LoginInput,
+  MePayload,
+  SchoolSummary,
+  SessionPayload,
+  SignupInput,
+} from './types'
 
 type AuthState = {
   status: AuthStatus
   user: AuthUser | null
   schools: SchoolSummary[]
   activeSchool: SchoolSummary | null
+  onboardingRequired: boolean
 }
 
 const UNAUTHENTICATED: AuthState = {
@@ -17,13 +26,14 @@ const UNAUTHENTICATED: AuthState = {
   user: null,
   schools: [],
   activeSchool: null,
+  onboardingRequired: false,
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [state, setState] = useState<AuthState>(() =>
     getRefreshToken()
-      ? { status: 'loading', user: null, schools: [], activeSchool: null }
+      ? { status: 'loading', user: null, schools: [], activeSchool: null, onboardingRequired: false }
       : UNAUTHENTICATED,
   )
 
@@ -34,6 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: payload.user,
       schools: payload.schools,
       activeSchool: payload.activeSchool,
+      onboardingRequired: Boolean(payload.onboardingRequired),
     })
   }, [])
 
@@ -60,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           user: data.user,
           schools: data.schools,
           activeSchool: data.activeSchool,
+          onboardingRequired: Boolean(data.onboardingRequired),
         })
       })
       .catch(() => {
@@ -74,8 +86,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(
-    async (input: { email: string; password: string }) => {
+    async (input: LoginInput) => {
       const payload = await apiFetch<SessionPayload>('/auth/login', {
+        method: 'POST',
+        body: input,
+        auth: false,
+      })
+      applySession(payload)
+      return payload
+    },
+    [applySession],
+  )
+
+  const acceptInvite = useCallback(
+    async (input: AcceptInviteInput) => {
+      const payload = await apiFetch<SessionPayload>('/auth/accept-invite', {
         method: 'POST',
         body: input,
         auth: false,
@@ -121,6 +146,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: data.user,
       schools: data.schools,
       activeSchool: data.activeSchool,
+      onboardingRequired: Boolean(data.onboardingRequired),
     })
   }, [])
 
@@ -155,13 +181,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: state.user,
       schools: state.schools,
       activeSchool: state.activeSchool,
+      onboardingRequired: state.onboardingRequired,
       login,
       signup,
+      acceptInvite,
       logout,
       reloadMe,
       changePassword,
     }),
-    [state, login, signup, logout, reloadMe, changePassword],
+    [state, login, signup, acceptInvite, logout, reloadMe, changePassword],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

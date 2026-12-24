@@ -32,6 +32,7 @@ function renderAt(path: string) {
 
 const user = {
   id: 'user-1',
+  username: null,
   email: 'ada@example.com',
   phone: null,
   name: 'Ada Obi',
@@ -50,6 +51,7 @@ const mePayload = {
   user,
   schools: [schoolSummary],
   activeSchool: schoolSummary,
+  onboardingRequired: false,
 }
 
 const schoolDetail = {
@@ -176,5 +178,185 @@ describe('frontend routes and guards', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Choose a new password')).toBeInTheDocument()
     expect(requests.some((url) => url.includes('/schools/'))).toBe(false)
+  })
+
+  it('logs a student in with admission number and school URL, then forces password setup', async () => {
+    const studentUser = {
+      id: 'student-user-1',
+      username: 'ADM/2026/001',
+      email: null,
+      phone: '+2348031234567',
+      name: 'Chidi Eze',
+      platformRole: null,
+      mustChangePassword: true,
+    }
+    const studentSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+      role: 'STUDENT',
+    }
+    const requests: Array<{ url: string; body?: string }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        requests.push({ url, body: init?.body as string })
+        if (url.endsWith('/auth/login')) {
+          return jsonResponse({
+            user: studentUser,
+            schools: [studentSchool],
+            activeSchool: studentSchool,
+            onboardingRequired: true,
+            accessToken: 'student-access',
+            refreshToken: 'student-refresh',
+          })
+        }
+        throw new Error(`Unexpected request: ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/login')
+
+    await browser.click(screen.getByRole('button', { name: 'Student' }))
+    await browser.type(screen.getByLabelText('Admission number'), 'ADM/2026/001')
+    await browser.type(screen.getByLabelText('School URL'), 'Bright-Stars-Academy')
+    await browser.type(screen.getByLabelText('Password'), '+2348031234567')
+    await browser.click(screen.getByRole('button', { name: /log in/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /choose your own password/i }),
+    ).toBeInTheDocument()
+    const loginCall = requests.find((request) => request.url.endsWith('/auth/login'))
+    expect(JSON.parse(loginCall?.body ?? '{}')).toEqual({
+      identifier: 'ADM/2026/001',
+      schoolSlug: 'bright-stars-academy',
+      password: '+2348031234567',
+    })
+  })
+
+  it('redirects a student who still needs onboarding away from the student home', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const studentUser = {
+      id: 'student-user-1',
+      username: 'ADM/2026/001',
+      email: null,
+      phone: '+2348031234567',
+      name: 'Chidi Eze',
+      platformRole: null,
+      mustChangePassword: false,
+    }
+    const studentSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+      role: 'STUDENT',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) {
+          return jsonResponse({
+            user: studentUser,
+            schools: [studentSchool],
+            activeSchool: studentSchool,
+            onboardingRequired: true,
+          })
+        }
+        throw new Error(`Unexpected request: ${url}`)
+      }),
+    )
+
+    renderAt('/student')
+
+    expect(
+      await screen.findByRole('heading', { name: /verify a recovery channel/i }),
+    ).toBeInTheDocument()
+  })
+
+  it('accepts a staff invite and lands on the teacher portal', async () => {
+    const requests: Array<{ url: string; method: string; body?: string }> = []
+    const staffUser = {
+      id: 'staff-1',
+      username: null,
+      email: 'grace@example.com',
+      phone: null,
+      name: 'Grace Bello',
+      platformRole: null,
+      mustChangePassword: false,
+    }
+    const staffSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+      role: 'STAFF',
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        requests.push({ url, method, body: init?.body as string })
+        if (url.endsWith('/auth/invites/tok-1')) {
+          return jsonResponse({
+            email: 'grace@example.com',
+            role: 'STAFF',
+            school: { id: 'school-1', name: 'Bright Stars Academy', slug: 'bright-stars-academy' },
+            expiresAt: '2027-01-01T00:00:00.000Z',
+          })
+        }
+        if (url.endsWith('/auth/accept-invite')) {
+          return jsonResponse(
+            {
+              user: staffUser,
+              schools: [staffSchool],
+              activeSchool: staffSchool,
+              onboardingRequired: false,
+              accessToken: 'staff-access',
+              refreshToken: 'staff-refresh',
+            },
+            201,
+          )
+        }
+        if (url.endsWith('/schools/school-1/staff/me')) {
+          return jsonResponse({
+            userId: 'staff-1',
+            name: 'Grace Bello',
+            email: 'grace@example.com',
+            phone: null,
+            profile: null,
+            assignments: [],
+          })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/accept-invite?token=tok-1')
+
+    expect(
+      await screen.findByRole('heading', { name: /join bright stars academy/i }),
+    ).toBeInTheDocument()
+    await browser.type(screen.getByLabelText('Full name'), 'Grace Bello')
+    await browser.type(screen.getByLabelText('Password'), 'StrongPass1!')
+    await browser.type(screen.getByLabelText('Confirm password'), 'StrongPass1!')
+    await browser.click(screen.getByRole('button', { name: /accept invite/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /welcome, grace/i }),
+    ).toBeInTheDocument()
+    const acceptCall = requests.find((request) => request.url.endsWith('/auth/accept-invite'))
+    expect(JSON.parse(acceptCall?.body ?? '{}')).toEqual({
+      token: 'tok-1',
+      name: 'Grace Bello',
+      password: 'StrongPass1!',
+    })
+    expect(await screen.findByText(/no teaching assignments yet/i)).toBeInTheDocument()
   })
 })
