@@ -310,9 +310,9 @@ SAM/
   - [x] Admin domains UI: default `slug.<ROOT_DOMAIN>` shown; add custom domain → verification instructions (CNAME/A target), `POST .../domains/:id/verify` using DNS lookup, statuses PENDING/VERIFIED/FAILED.
   - [x] Backend host→school resolution checks `Domain` table (subdomain derived from slug or verified custom domain); middleware for tenant hosts.
   - [x] Deployment docs: wildcard DNS + wildcard TLS cert (Cloudflare or reverse proxy on-demand TLS), CORS dynamic allowlist for verified domains.
-- [ ] **5.5 Tests & verification**
+- [x] **5.5 Tests & verification**
   - [x] Tests: draft hidden from public, publish visible, reorder persists, domain verify logic (mock dns), tenant resolution by host/subdomain/custom domain.
-  - [ ] Browser walkthrough: edit blocks, publish, view public site on `demo.localhost`; mobile + desktop screenshots.
+  - [x] Browser walkthrough: edit blocks, publish, view public site on `demo.localhost`; mobile + desktop screenshots.
 
 **Exit criteria:** a school can build and publish its public site using drag-and-drop blocks and view it on its subdomain.
 
@@ -332,9 +332,9 @@ SAM/
   - [x] Schema: `TimetablePeriod` (label, startTime, endTime, order), `TimetableSlot` (classArmId, dayOfWeek, periodId, subjectId, staffId?).
   - [x] Admin period structure settings + class timetable grid editor (select cell → subject/teacher; detect teacher double-booking warnings).
   - [x] Teacher "my schedule" view + student class timetable view; optional public widget later.
-- [ ] **6.3 Tests & verification**
+- [x] **6.3 Tests & verification**
   - [x] Tests: admissions submit public → admin accept converts with onboarding flags; timetable slot uniqueness, teacher conflict detection, role-scoped views.
-  - [ ] Browser walkthrough public admissions → admin accept → student login; timetable edit + student view.
+  - [x] Browser walkthrough public admissions → admin accept → student login; timetable edit + student view.
 
 **Exit criteria:** admissions pipeline and class timetables work end-to-end for all roles.
 
