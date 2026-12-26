@@ -143,7 +143,7 @@ export function OnboardingPage() {
           <p className="mt-sm max-w-xl text-pretty font-body text-body-md text-on-surface-variant">
             {activeSchool
               ? `${activeSchool.name} is set up at ${schoolHostname(activeSchool.slug)}. This checklist will walk you through the rest as each phase unlocks.`
-              : 'Your platform account is ready. The platform admin console arrives in Phase 8.'}
+              : 'Your platform account is ready. Open the platform admin console to manage schools, billing and audit logs.'}
           </p>
         </div>
         <span className="rounded-full bg-surface-container-high px-md py-xs font-label text-label-sm text-on-surface">
@@ -301,9 +301,18 @@ export function OnboardingPage() {
             )}
           </>
         ) : (
-          <p className="font-body text-body-sm text-on-surface-variant">
-            Signed in as {user.email ?? user.name}. The platform admin console arrives in Phase 8.
-          </p>
+          <>
+            <p className="font-body text-body-sm text-on-surface-variant">
+              Signed in as {user.email ?? user.name}. Manage schools, billing, module defaults and
+              audit logs from the platform console.
+            </p>
+            <Link
+              to="/platform"
+              className="inline-flex h-11 items-center justify-center gap-sm rounded-full bg-secondary px-xl font-label text-label-md text-on-secondary shadow-lg shadow-secondary/25 transition-colors duration-150 hover:bg-secondary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+            >
+              Open platform console
+            </Link>
+          </>
         )}
       </div>
     </AuthLayout>

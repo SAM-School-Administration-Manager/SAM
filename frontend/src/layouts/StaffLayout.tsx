@@ -1,7 +1,15 @@
 import { useState } from 'react'
-import { Link, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Logo } from '../components/Brand'
+import { NotificationBell } from '../components/notifications/NotificationBell'
 import { useAuth } from '../lib/useAuth'
+
+const navLinkClass = ({ isActive }: { isActive: boolean }) =>
+  `rounded-full px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+    isActive
+      ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+      : 'text-on-surface hover:bg-surface-container-low'
+  }`
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -47,7 +55,26 @@ export function StaffLayout() {
             </div>
           </div>
 
+          <nav aria-label="Staff navigation" className="flex flex-wrap items-center gap-xs">
+            <NavLink to="/staff" end className={navLinkClass}>
+              Home
+            </NavLink>
+            <NavLink to="/staff/scores" className={navLinkClass}>
+              Scores
+            </NavLink>
+            <NavLink to="/staff/timetable" className={navLinkClass}>
+              Timetable
+            </NavLink>
+            <NavLink to="/staff/announcements" className={navLinkClass}>
+              Announcements
+            </NavLink>
+            <NavLink to="/staff/channels" className={navLinkClass}>
+              Channels
+            </NavLink>
+          </nav>
+
           <div className="flex items-center gap-sm">
+            <NotificationBell />
             <span
               className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-label text-label-sm text-on-primary"
               aria-hidden="true"

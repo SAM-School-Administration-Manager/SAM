@@ -7,6 +7,7 @@ import {
   type SlugAvailabilityQuery,
 } from './schools.schemas.js'
 import * as schoolsService from './schools.service.js'
+import * as schoolExportService from './schoolExport.service.js'
 
 export const schoolsRouter = Router()
 
@@ -15,6 +16,22 @@ schoolsRouter.get('/slug-available', validateQuery(slugAvailabilityQuerySchema),
   const result = await schoolsService.getSlugAvailability(slug)
   res.status(200).json(result)
 })
+
+schoolsRouter.get(
+  '/:schoolId/export',
+  requireAuth,
+  requireMembership(),
+  requireRole('SCHOOL_ADMIN'),
+  async (req, res) => {
+    const { payload, fileName } = await schoolExportService.exportSchoolData(
+      req.membership!.schoolId,
+      req.authUser!.id,
+    )
+    res.setHeader('Content-Type', 'application/json')
+    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+    res.status(200).send(JSON.stringify(payload, null, 2))
+  },
+)
 
 schoolsRouter.get('/:schoolId', requireAuth, requireMembership(), async (req, res) => {
   const school = await schoolsService.getSchool(req.membership!.schoolId)

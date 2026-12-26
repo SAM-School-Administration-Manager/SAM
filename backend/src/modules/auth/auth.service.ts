@@ -1,13 +1,20 @@
+import crypto from 'node:crypto'
 import { Prisma, type MembershipRole, type MembershipStatus, type SchoolStatus } from '@prisma/client'
+import { env } from '../../config/env.js'
 import { recordAudit } from '../../lib/audit.js'
+import { createDefaultSitePages } from '../site/site.defaults.js'
+import { ensureSchoolSubscription } from '../billing/billing.service.js'
+import { getModuleDefaults } from '../../lib/moduleDefaults.js'
 import { AppError } from '../../lib/errors.js'
 import { getOnboardingState } from '../../lib/onboarding.js'
 import { hashPassword, verifyPassword } from '../../lib/password.js'
 import { prisma } from '../../lib/prisma.js'
 import { checkSlugAvailability, generateAvailableSlug } from '../../lib/slug.js'
 import { hashToken, storeRefreshToken } from '../../lib/tokens.js'
+import { buildPasswordResetTemplate } from '../../lib/notifications/templates.js'
 import type {
   ChangePasswordInput,
+  ForgotPasswordInput,
   LoginInput,
   SignupInput,
   StudentLoginInput,
@@ -66,7 +73,92 @@ function serializeSchools(memberships: MembershipRow[]) {
 }
 
 const GENERIC_RESET_MESSAGE =
-  'If an account exists for that email, password reset instructions will be sent.'
+  'If an account exists, password reset instructions will be sent.'
+
+const RESET_TOKEN_TTL_MINUTES = 30
+
+type ResetTarget = {
+  user: { id: string; name: string; email: string | null }
+  school: { id: string; name: string; slug: string }
+}
+
+async function resolveResetTarget(input: ForgotPasswordInput): Promise<ResetTarget | null> {
+  const rawIdentifier = (input.identifier ?? input.email ?? '').trim()
+  if (!rawIdentifier) return null
+
+  const school = input.schoolSlug
+    ? await prisma.school.findUnique({
+        where: { slug: input.schoolSlug },
+        select: { id: true, name: true, slug: true, status: true },
+      })
+    : null
+  if (input.schoolSlug && (!school || school.status !== 'ACTIVE')) return null
+
+  const looksLikeEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawIdentifier)
+  if (looksLikeEmail) {
+    const user = await prisma.user.findUnique({
+      where: { email: rawIdentifier.toLowerCase() },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        memberships: {
+          where: {
+            status: 'ACTIVE',
+            school: { status: 'ACTIVE' },
+            ...(school ? { schoolId: school.id } : {}),
+          },
+          select: { school: { select: { id: true, name: true, slug: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
+      },
+    })
+    if (!user) return null
+    const targetSchool = school
+      ? user.memberships.length > 0
+        ? { id: school.id, name: school.name, slug: school.slug }
+        : null
+      : (user.memberships[0]?.school ?? null)
+    if (!targetSchool) return null
+    return {
+      user: { id: user.id, name: user.name, email: user.email },
+      school: targetSchool,
+    }
+  }
+
+  const profiles = await prisma.studentProfile.findMany({
+    where: {
+      admissionNo: { equals: rawIdentifier, mode: 'insensitive' },
+      status: 'ACTIVE',
+      school: { status: 'ACTIVE' },
+      ...(school ? { schoolId: school.id } : {}),
+    },
+    select: {
+      userId: true,
+      schoolId: true,
+      school: { select: { id: true, name: true, slug: true } },
+      user: { select: { name: true, email: true } },
+    },
+    take: 2,
+  })
+  if (profiles.length !== 1) return null
+  const profile = profiles[0]!
+  const membership = await prisma.membership.findUnique({
+    where: { userId_schoolId: { userId: profile.userId, schoolId: profile.schoolId } },
+    select: { role: true, status: true },
+  })
+  if (!membership || membership.role !== 'STUDENT' || membership.status !== 'ACTIVE') {
+    return null
+  }
+  return {
+    user: { id: profile.userId, name: profile.user.name, email: profile.user.email },
+    school: {
+      id: profile.school.id,
+      name: profile.school.name,
+      slug: profile.school.slug,
+    },
+  }
+}
 
 export async function signup(input: SignupInput) {
   const existingUser = await prisma.user.findUnique({
@@ -103,17 +195,22 @@ export async function signup(input: SignupInput) {
         select: sessionUserSelect,
       })
 
+      const defaultModules = await getModuleDefaults(tx)
       const school = await tx.school.create({
         data: {
           name: input.schoolName,
           slug,
           settings: { contactEmail: input.email },
+          modules: defaultModules as Prisma.InputJsonValue,
         },
       })
 
       await tx.membership.create({
         data: { userId: user.id, schoolId: school.id, role: 'SCHOOL_ADMIN' },
       })
+
+      await createDefaultSitePages(tx, school.id, school.name)
+      await ensureSchoolSubscription(school.id, tx, new Date(), input.planCode)
 
       await recordAudit(tx, {
         schoolId: school.id,
@@ -167,12 +264,25 @@ export async function login(input: LoginInput) {
   }
 
   const session = await prisma.$transaction(async (tx) => {
-    const tokens = await storeRefreshToken(tx, user.id)
     const memberships = await tx.membership.findMany({
       where: { userId: user.id },
       include: membershipInclude,
       orderBy: { createdAt: 'asc' },
     })
+    const hasActiveSchool = memberships.some(
+      (membership) => membership.status === 'ACTIVE' && membership.school.status === 'ACTIVE',
+    )
+    const hasSuspendedSchool = memberships.some(
+      (membership) => membership.school.status === 'SUSPENDED',
+    )
+    if (user.platformRole !== 'PLATFORM_ADMIN' && !hasActiveSchool && hasSuspendedSchool) {
+      throw new AppError(
+        403,
+        'SCHOOL_SUSPENDED',
+        'Your school account has been suspended. Contact SAM for assistance.',
+      )
+    }
+    const tokens = await storeRefreshToken(tx, user.id)
     const { schools, activeSchool } = serializeSchools(memberships)
     return { user: toPublicUser(user), schools, activeSchool, ...tokens }
   })
@@ -337,8 +447,78 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
   return { message: 'Password updated successfully' }
 }
 
-export async function forgotPassword(_email: string) {
-  // Phase 0 stub: channel-backed reset delivery lands in Phase 1/2.
+export async function forgotPassword(input: ForgotPasswordInput) {
+  const target = await resolveResetTarget(input)
+  if (!target) {
+    return { message: GENERIC_RESET_MESSAGE }
+  }
+
+  const links = await prisma.channelLink.findMany({
+    where: {
+      userId: target.user.id,
+      verifiedAt: { not: null },
+      channel: { schoolId: target.school.id, verifiedAt: { not: null } },
+    },
+    include: { channel: true },
+  })
+  if (links.length === 0) {
+    return { message: GENERIC_RESET_MESSAGE }
+  }
+
+  const rawToken = crypto.randomBytes(32).toString('base64url')
+  const expiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MINUTES * 60 * 1000)
+  const baseUrl = env.APP_URL.replace(/\/+$/, '')
+  const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(rawToken)}&school=${encodeURIComponent(target.school.slug)}`
+
+  await prisma.$transaction(async (tx) => {
+    const tokenRecord = await tx.passwordResetToken.create({
+      data: {
+        userId: target.user.id,
+        tokenHash: hashToken(rawToken),
+        expiresAt,
+        channelId: links[0]!.channelId,
+        schoolId: target.school.id,
+      },
+    })
+
+    await tx.outboxMessage.createMany({
+      data: links.map((link) => {
+        const provider = link.channel.type
+        const rendered = buildPasswordResetTemplate({
+          schoolName: target.school.name,
+          name: target.user.name,
+          resetUrl,
+          expiresInMinutes: RESET_TOKEN_TTL_MINUTES,
+          provider,
+          schoolSlug: target.school.slug,
+          expiresAt: expiresAt.toISOString(),
+        })
+        return {
+          schoolId: target.school.id,
+          kind: 'PASSWORD_RESET',
+          recipientUserId: target.user.id,
+          channelId: link.channelId,
+          provider,
+          recipient: link.channel.value,
+          subject: rendered.subject,
+          body: rendered.text,
+          payload: rendered.payload,
+          dedupeKey: `password_reset:${tokenRecord.id}:channel:${link.channelId}`,
+        }
+      }),
+      skipDuplicates: true,
+    })
+
+    await recordAudit(tx, {
+      schoolId: target.school.id,
+      actorUserId: target.user.id,
+      action: 'auth.password_reset_requested',
+      targetType: 'User',
+      targetId: target.user.id,
+      metadata: { channelCount: links.length },
+    })
+  })
+
   return { message: GENERIC_RESET_MESSAGE }
 }
 
@@ -369,6 +549,7 @@ export async function resetPassword(token: string, password: string) {
       data: { revokedAt: new Date() },
     })
     await recordAudit(tx, {
+      schoolId: resetToken.schoolId,
       actorUserId: resetToken.userId,
       action: 'auth.password_reset',
       targetType: 'User',

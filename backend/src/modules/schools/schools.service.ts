@@ -86,6 +86,14 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       select: schoolSelect,
     })
 
+    if (input.settings?.mgtEmails !== undefined) {
+      await tx.schoolNotificationSetting.upsert({
+        where: { schoolId },
+        create: { schoolId, mgtEmails: input.settings.mgtEmails },
+        update: { mgtEmails: input.settings.mgtEmails },
+      })
+    }
+
     await recordAudit(tx, {
       schoolId,
       actorUserId,

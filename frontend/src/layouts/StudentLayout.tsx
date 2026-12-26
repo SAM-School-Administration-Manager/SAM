@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { Logo } from '../components/Brand'
+import { NotificationBell } from '../components/notifications/NotificationBell'
 import { useAuth } from '../lib/useAuth'
 
 function initialsOf(name: string): string {
@@ -58,12 +59,25 @@ export function StudentLayout() {
             <NavLink to="/student" end className={navLinkClass}>
               Home
             </NavLink>
+            <NavLink to="/student/fees" className={navLinkClass}>
+              Fees
+            </NavLink>
+            <NavLink to="/student/results" className={navLinkClass}>
+              Results
+            </NavLink>
+            <NavLink to="/student/timetable" className={navLinkClass}>
+              Timetable
+            </NavLink>
+            <NavLink to="/student/announcements" className={navLinkClass}>
+              Announcements
+            </NavLink>
             <NavLink to="/student/channels" className={navLinkClass}>
               Channels
             </NavLink>
           </nav>
 
           <div className="flex items-center gap-sm">
+            <NotificationBell />
             <span
               className="flex h-9 w-9 items-center justify-center rounded-full bg-primary font-label text-label-sm text-on-primary"
               aria-hidden="true"

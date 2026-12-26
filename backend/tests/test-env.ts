@@ -1,3 +1,6 @@
+import os from 'node:os'
+import path from 'node:path'
+
 export const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ?? 'postgresql://sam:sam@localhost:5435/sam_test'
 
@@ -11,4 +14,13 @@ export const TEST_ENV = {
   APP_BASE_DOMAIN: 'localhost',
   APP_URL: 'http://localhost:5173',
   CORS_ORIGINS: 'http://localhost:5173',
+  UPLOAD_DIR: path.join(os.tmpdir(), 'sam-test-uploads'),
+  CUSTOM_DOMAIN_A_TARGET: '',
+  EMAIL_PROVIDER: 'mock',
+  SMS_PROVIDER: 'mock',
+  WHATSAPP_PROVIDER: 'mock',
+  OUTBOX_POLL_MS: '5000',
+  PAYSTACK_MODE: 'mock',
+  PAYSTACK_SECRET_KEY: 'sk_test_mock_secret_key',
+  PAYSTACK_BASE_URL: 'https://api.paystack.co',
 }

@@ -4,6 +4,7 @@ import { env } from '../../config/env.js'
 import { recordAudit } from '../../lib/audit.js'
 import { sendEmail } from '../../lib/email.js'
 import { AppError } from '../../lib/errors.js'
+import { buildInviteTemplate } from '../../lib/notifications/templates.js'
 import { getOnboardingState } from '../../lib/onboarding.js'
 import { hashPassword } from '../../lib/password.js'
 import { normalizePhone } from '../../lib/phone.js'
@@ -61,10 +62,15 @@ async function sendInviteEmail(input: {
   expiresAt: Date
 }) {
   const link = devInviteLink(input.rawToken)
+  const rendered = buildInviteTemplate({
+    schoolName: input.schoolName,
+    link,
+    expiresAt: input.expiresAt.toISOString(),
+  })
   await sendEmail({
     to: input.email,
-    subject: `You're invited to ${input.schoolName} on SAM`,
-    text: `You have been invited to join ${input.schoolName} as staff. Accept your invite (expires ${input.expiresAt.toISOString()}): ${link}`,
+    subject: rendered.subject ?? `You're invited to ${input.schoolName} on SAM`,
+    text: rendered.text,
   })
 }
 

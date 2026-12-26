@@ -279,3 +279,14 @@ export function IconSettings(props: IconProps) {
     </Svg>
   )
 }
+
+export function IconResults(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 20h16" />
+      <rect x="6" y="11" width="3" height="6" rx="1" />
+      <rect x="10.5" y="7" width="3" height="10" rx="1" />
+      <rect x="15" y="4" width="3" height="13" rx="1" />
+    </Svg>
+  )
+}

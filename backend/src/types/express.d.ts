@@ -3,6 +3,7 @@ import type { MembershipRole, MembershipStatus, PlatformRole } from '@prisma/cli
 declare global {
   namespace Express {
     interface Request {
+      requestId?: string
       authUser?: {
         id: string
         email: string | null
@@ -18,6 +19,7 @@ declare global {
         status: MembershipStatus
       }
       validatedQuery?: unknown
+      rawBody?: Buffer
     }
   }
 }

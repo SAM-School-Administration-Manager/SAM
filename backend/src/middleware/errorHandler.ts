@@ -3,12 +3,19 @@ import { Prisma } from '@prisma/client'
 import { MulterError } from 'multer'
 import { ZodError } from 'zod'
 import { AppError } from '../lib/errors.js'
+import { logger } from '../lib/logger.js'
 
 export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Route not found' } })
 }
 
-function sendError(res: Parameters<ErrorRequestHandler>[2], status: number, code: string, message: string, details?: unknown) {
+function sendError(
+  res: Parameters<ErrorRequestHandler>[2],
+  status: number,
+  code: string,
+  message: string,
+  details?: unknown,
+) {
   res.status(status).json({
     error: {
       code,
@@ -18,7 +25,7 @@ function sendError(res: Parameters<ErrorRequestHandler>[2], status: number, code
   })
 }
 
-export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
+export const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
   if (res.headersSent) {
     next(err)
     return
@@ -75,6 +82,13 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
     }
   }
 
-  console.error(err)
+  logger.error('request.unhandled_error', {
+    requestId: req.requestId ?? null,
+    method: req.method,
+    path: (req.originalUrl || req.url || '').split('?')[0],
+    errorName: err instanceof Error ? err.name : typeof err,
+    errorMessage: err instanceof Error ? err.message : undefined,
+    stack: err instanceof Error ? err.stack?.split('\n').slice(0, 4).join('\n') : undefined,
+  })
   sendError(res, 500, 'INTERNAL_ERROR', 'Something went wrong on our side')
 }

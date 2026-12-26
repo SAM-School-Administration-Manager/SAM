@@ -4,6 +4,19 @@ import { AppError } from '../lib/errors.js'
 import { getOnboardingState } from '../lib/onboarding.js'
 import { prisma } from '../lib/prisma.js'
 import { verifyAccessToken } from '../lib/jwt.js'
+import {
+  isSubscriptionReadOnly,
+  syncSubscriptionState,
+} from '../modules/billing/billing.service.js'
+
+const READ_ONLY_MUTATING_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
+
+function isBillingPath(req: Request, schoolId: string): boolean {
+  const originalUrl = req.originalUrl || ''
+  if (originalUrl.startsWith(`/api/schools/${schoolId}/billing`)) return true
+  const baseUrl = req.baseUrl || ''
+  return baseUrl.includes(`/schools/${schoolId}/billing`)
+}
 
 const authUserSelect = {
   id: true,
@@ -85,8 +98,36 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
       role: membership.role,
       status: membership.status,
     }
+
+    const subscription = await syncSubscriptionState(schoolId)
+    if (
+      isSubscriptionReadOnly(subscription) &&
+      READ_ONLY_MUTATING_METHODS.has(req.method) &&
+      !isBillingPath(req, schoolId)
+    ) {
+      throw new AppError(
+        403,
+        'SUBSCRIPTION_READ_ONLY',
+        'Your school account is in read-only mode because billing is past due. Pay or update billing to resume changes.',
+        {
+          status: subscription.status,
+          graceEndsAt: subscription.graceEndsAt,
+          billingUrl: '/admin/billing',
+        },
+      )
+    }
     next()
   }
+}
+
+export function requirePlatformAdmin(req: Request, _res: Response, next: NextFunction): void {
+  if (!req.authUser) {
+    throw new AppError(401, 'UNAUTHENTICATED', 'Authentication required')
+  }
+  if (req.authUser.platformRole !== 'PLATFORM_ADMIN') {
+    throw new AppError(403, 'FORBIDDEN', 'Platform administrator access is required')
+  }
+  next()
 }
 
 export function requireRole(...roles: MembershipRole[]): RequestHandler {

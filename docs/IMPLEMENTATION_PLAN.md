@@ -118,8 +118,8 @@ SAM/
   - [x] `lib/prisma.ts`, `lib/jwt.ts`, `lib/password.ts`, error classes + central error handler, `validate(schema)` middleware, async wrapper.
   - [x] `requireAuth` (verifies JWT, loads user), `requireMembership` (school from params/header, verifies membership), `requireRole(...)`, onboarding gate middleware.
   - [x] Audit log helper.
-- [ ] **0.4 Auth & school-creation API**
-  - [ ] `POST /api/auth/signup` — creates user + school + SCHOOL_ADMIN membership + default school settings + default site pages atomically (slug auto-generated, uniqueness checked; optional desired slug).
+- [x] **0.4 Auth & school-creation API**
+  - [x] `POST /api/auth/signup` — creates user + school + SCHOOL_ADMIN membership + default school settings + default site pages atomically (slug auto-generated, uniqueness checked; optional desired slug).
   - [x] `POST /api/auth/login` — email + password (admins/staff); returns access + refresh tokens, active school, membership role.
   - [x] `POST /api/auth/refresh`, `POST /api/auth/logout`, `GET /api/auth/me`.
   - [x] `POST /api/auth/forgot-password` (stub response until channels exist), `POST /api/auth/reset-password`, `POST /api/auth/change-password`.
@@ -193,29 +193,29 @@ SAM/
 **Goal:** school/class/staff announcements delivered to in-app inbox + linked channels, proprietor oversight + MGT email copies, password reset via verified channels.
 
 ### Tasks
-- [ ] **2.1 Schema**
-  - [ ] `Announcement` (schoolId, authorId, scope SCHOOL/CLASS/STAFF, classArmId?, subject?, title, body, attachments JSON?, status DRAFT/PUBLISHED, publishedAt, isPublic? for site feed later).
-  - [ ] `Notification` (userId, schoolId, type, title, body, link, readAt).
-  - [ ] `OutboxMessage` (schoolId, announcementId?, kind, recipientUserId?, channelId?, provider, payload, status QUEUED/SENT/FAILED, attempts, lastError, sentAt).
-  - [ ] `SchoolNotificationSetting` (MGT copy emails).
-- [ ] **2.2 Announcements API + UIs**
-  - [ ] Admin: create/edit/publish/delete SCHOOL-wide or STAFF announcements; view **oversight feed** of all class announcements (author, class, time, content) with filters.
-  - [ ] Teacher: create class announcement only for assigned classes; edit/delete own.
-  - [ ] Student/staff: announcements feed (school + own class/staff) with read state; in-app notification bell/inbox (mark read / mark all).
-  - [ ] Target resolution: recipients = active students of target class(es) (or all school students / all staff).
-- [ ] **2.3 Channel linking (beyond onboarding)**
-  - [ ] Student/staff manage channels in profile: add, verify (OTP), remove, resend OTP; at least one verified channel required for students (cannot remove last verified).
-  - [ ] Guardian/ward linking flow: same channel value added & OTP-verified from each ward's account (documented; many-to-many via ChannelLink unique per channel+user).
-  - [ ] Normalize values (lowercase email, E.164 phone) before uniqueness.
-- [ ] **2.4 Outbox worker + provider adapters**
-  - [ ] Provider interfaces: `EmailProvider`, `SmsProvider`, `WhatsAppProvider`; dev drivers log/dump messages (and try/capture for tests); env selects driver.
-  - [ ] `workers/outbox.ts` interval poller: batch claim, send, mark SENT/FAILED, exponential backoff/retry cap; started from `index.ts` (disabled in tests).
-  - [ ] On announcement publish: create `Notification` rows for targeted users + enqueue `OutboxMessage`s for each verified linked channel per user + MGT email copy rows.
-  - [ ] Delivery status visible to admins per announcement (counts + per-recipient failures).
-- [ ] **2.5 Password reset via verified channels**
-  - [ ] `forgot-password` (identifier admission no/email + school context): always generic response; if user + verified channel exist, create hashed single-use token (short expiry) and queue reset link message (email/SMS/WhatsApp adapter).
-  - [ ] Public `/reset-password?token=...` page: set new password, revoke refresh tokens; link format works from all channels.
-  - [ ] Tests: announcement fan-out counts/outbox statuses, MGT copy, teacher can't post to unassigned class, reset flow with mock provider, last-channel removal blocked.
+- [x] **2.1 Schema**
+  - [x] `Announcement` (schoolId, authorId, scope SCHOOL/CLASS/STAFF, classArmId?, subject?, title, body, attachments JSON?, status DRAFT/PUBLISHED, publishedAt, isPublic? for site feed later).
+  - [x] `Notification` (userId, schoolId, type, title, body, link, readAt).
+  - [x] `OutboxMessage` (schoolId, announcementId?, kind, recipientUserId?, channelId?, provider, payload, status QUEUED/SENT/FAILED, attempts, lastError, sentAt).
+  - [x] `SchoolNotificationSetting` (MGT copy emails).
+- [x] **2.2 Announcements API + UIs**
+  - [x] Admin: create/edit/publish/delete SCHOOL-wide or STAFF announcements; view **oversight feed** of all class announcements (author, class, time, content) with filters.
+  - [x] Teacher: create class announcement only for assigned classes; edit/delete own.
+  - [x] Student/staff: announcements feed (school + own class/staff) with read state; in-app notification bell/inbox (mark read / mark all).
+  - [x] Target resolution: recipients = active students of target class(es) (or all school students / all staff).
+- [x] **2.3 Channel linking (beyond onboarding)**
+  - [x] Student/staff manage channels in profile: add, verify (OTP), remove, resend OTP; at least one verified channel required for students (cannot remove last verified).
+  - [x] Guardian/ward linking flow: same channel value added & OTP-verified from each ward's account (documented; many-to-many via ChannelLink unique per channel+user).
+  - [x] Normalize values (lowercase email, E.164 phone) before uniqueness.
+- [x] **2.4 Outbox worker + provider adapters**
+  - [x] Provider interfaces: `EmailProvider`, `SmsProvider`, `WhatsAppProvider`; dev drivers log/dump messages (and try/capture for tests); env selects driver.
+  - [x] `workers/outbox.ts` interval poller: batch claim, send, mark SENT/FAILED, exponential backoff/retry cap; started from `index.ts` (disabled in tests).
+  - [x] On announcement publish: create `Notification` rows for targeted users + enqueue `OutboxMessage`s for each verified linked channel per user + MGT email copy rows.
+  - [x] Delivery status visible to admins per announcement (counts + per-recipient failures).
+- [x] **2.5 Password reset via verified channels**
+  - [x] `forgot-password` (identifier admission no/email + school context): always generic response; if user + verified channel exist, create hashed single-use token (short expiry) and queue reset link message (email/SMS/WhatsApp adapter).
+  - [x] Public `/reset-password?token=...` page: set new password, revoke refresh tokens; link format works from all channels.
+  - [x] Tests: announcement fan-out counts/outbox statuses, MGT copy, teacher can't post to unassigned class, reset flow with mock provider, last-channel removal blocked.
 - [ ] **2.6 Verification**
   - [ ] Browser walkthrough: teacher posts class announcement → student sees in-app + outbox mock logged; admin sees oversight + MGT email row; password reset via verified channel.
 
@@ -228,28 +228,28 @@ SAM/
 **Goal:** schools configure grading, teachers enter scores, admin publishes, students view results; fee gating setting exists and is enforced through a shared fee-status service (full invoice logic lands in Phase 4).
 
 ### Tasks
-- [ ] **3.1 Schema**
-  - [ ] `GradingScheme` (per school, active), `GradeBand` (min, max, letter, remark/order).
-  - [ ] `AssessmentComponent` (name, maxScore?/weight %, order) — school-level per term/level (decide: per school default; allow per-term? MVP school-level).
-  - [ ] `Score` (studentId, subjectId, classArmId, termId, componentId, value, enteredBy, updatedAt, unique composite).
-  - [ ] `ResultSummary` or compute-on-read + publish snapshot (recommend: compute + persist on process for stable published results; include total, grade, average, class position).
-  - [ ] `ResultPublication` (classArmId, termId, status DRAFT/REVIEW/PUBLISHED, publishedBy/At).
-- [ ] **3.2 Admin configuration UI/API**
-  - [ ] Grading scheme editor (bands validate full range, no overlaps/gaps) + assessment components (weights/components must total 100 or explicit maxes; define rule: component max score sums to 100).
-  - [ ] Term/session testing data ready from Phase 1.
-- [ ] **3.3 Score entry & processing**
-  - [ ] Teacher score grid (assigned class + subject + term): enter/edit per student per component; validation 0..max; save draft; submit/lock optional.
-  - [ ] Admin view/override scores (audited); review screen with class broadsheet.
-  - [ ] Processing action: compute totals, grades, average, class positions (dense/standard ranking policy documented), report card data; recompute on republish.
-  - [ ] Publish/unpublish per class+term (audit log); published state immutable unless unpublished → recompute.
-  - [ ] Exports: broadsheet Excel; report card printable page/PDF.
-- [ ] **3.4 Student results UI**
-  - [ ] Published results list by term; result/report card view.
-  - [ ] `GET /api/.../results/me/:termId`: checks publication; checks school setting `resultsFeeGating` via `FeeStatusService` — if on and outstanding balance > 0 → `403 { code: 'FEE_GATING', balance }`; UI shows blocked state with balance and link to fees page.
-  - [ ] Settings toggle in admin ("Require fees cleared to view results", default off).
-  - [ ] In Phase 3, `FeeStatusService` returns zero balance until invoices exist; tests mock it.
+- [x] **3.1 Schema**
+  - [x] `GradingScheme` (per school, active), `GradeBand` (min, max, letter, remark/order).
+  - [x] `AssessmentComponent` (name, maxScore?/weight %, order) — school-level per term/level (decide: per school default; allow per-term? MVP school-level).
+  - [x] `Score` (studentId, subjectId, classArmId, termId, componentId, value, enteredBy, updatedAt, unique composite).
+  - [x] `ResultSummary` or compute-on-read + publish snapshot (recommend: compute + persist on process for stable published results; include total, grade, average, class position).
+  - [x] `ResultPublication` (classArmId, termId, status DRAFT/REVIEW/PUBLISHED, publishedBy/At).
+- [x] **3.2 Admin configuration UI/API**
+  - [x] Grading scheme editor (bands validate full range, no overlaps/gaps) + assessment components (weights/components must total 100 or explicit maxes; define rule: component max score sums to 100).
+  - [x] Term/session testing data ready from Phase 1.
+- [x] **3.3 Score entry & processing**
+  - [x] Teacher score grid (assigned class + subject + term): enter/edit per student per component; validation 0..max; save draft; submit/lock optional.
+  - [x] Admin view/override scores (audited); review screen with class broadsheet.
+  - [x] Processing action: compute totals, grades, average, class positions (dense/standard ranking policy documented), report card data; recompute on republish.
+  - [x] Publish/unpublish per class+term (audit log); published state immutable unless unpublished → recompute.
+  - [x] Exports: broadsheet Excel; report card printable page/PDF.
+- [x] **3.4 Student results UI**
+  - [x] Published results list by term; result/report card view.
+  - [x] `GET /api/.../results/me/:termId`: checks publication; checks school setting `resultsFeeGating` via `FeeStatusService` — if on and outstanding balance > 0 → `403 { code: 'FEE_GATING', balance }`; UI shows blocked state with balance and link to fees page.
+  - [x] Settings toggle in admin ("Require fees cleared to view results", default off).
+  - [x] In Phase 3, `FeeStatusService` returns zero balance until invoices exist; tests mock it.
 - [ ] **3.5 Tests & verification**
-  - [ ] Tests: grading boundary math, teacher only sees/edits assigned class+subject, score validation, position calculation, publish visibility, fee-gating block/allow (mocked invoices), broadsheet export smoke.
+  - [x] Tests: grading boundary math, teacher only sees/edits assigned class+subject, score validation, position calculation, publish visibility, fee-gating block/allow (mocked invoices), broadsheet export smoke.
   - [ ] Browser walkthrough of full results flow.
 
 **Exit criteria:** results entered, processed, published, checked by student; fee gating toggle enforces server-side.
@@ -261,27 +261,27 @@ SAM/
 **Goal:** schools set up fee items, generate invoices, collect online via Paystack (settling to the school's Paystack account) or record offline payments, issue receipts, and fee gating uses real balances.
 
 ### Tasks
-- [ ] **4.1 Schema**
-  - [ ] `FeeItem` (schoolId, name, amount NGN, classArmIds?, termId?, dueDate).
-  - [ ] `Invoice` (schoolId, studentId, termId, total, status UNPAID/PARTIAL/PAID, dueDate) + `InvoiceLine` (feeItem, amount).
-  - [ ] `Payment` (invoiceId, studentId, amount, method PAYSTACK/CASH/TRANSFER, providerRef unique, status PENDING/SUCCESS/FAILED, paidAt, recordedBy, receiptNo).
-  - [ ] School Paystack settings (subaccount code / account details) in school settings.
-- [ ] **4.2 Admin fees UI/API**
-  - [ ] Fee items CRUD per term/class; bulk invoice generation for a class/term (skip/skip existing; idempotent).
-  - [ ] Invoices list/filter (class, status, term), student fee view, totals/outstanding dashboard, export.
-  - [ ] Manual payment recording (cash/transfer + reference/note) → partial/full status transitions, receipt number, audit.
-  - [ ] Receipts: printable/PDF + receipt email/notification to student channels.
-- [ ] **4.3 Paystack integration**
-  - [ ] Service abstraction `PaymentProvider` + `PaystackProvider`.
-  - [ ] `POST /api/payments/paystack/initialize` (invoiceId) — server computes amount (never trust client), generates unique reference, initializes transaction (with `subaccount` if school configured, else platform key), returns authorization URL.
-  - [ ] Callback route/page verifies reference via Paystack verify API (don't trust query params alone).
-  - [ ] `POST /api/webhooks/paystack`: verify signature (`x-paystack-signature` HMAC), idempotently mark payment SUCCESS + invoice status, receipt notification; ignore/replay-safe.
-  - [ ] Env: `PAYSTACK_SECRET_KEY`; dev mode with mock driver or Paystack test keys.
-- [ ] **4.4 Student fees UI + gating integration**
-  - [ ] Student sees invoices/outstanding, pay button → redirect to Paystack, return page shows status, payment history + receipts.
-  - [ ] `FeeStatusService` real implementation (outstanding = unpaid/partial invoice balances for current/all terms policy — see Open Decisions); fee-gating tests updated to real invoices; UI blocked state links to fees.
-- [ ] **4.5 Tests & verification**
-  - [ ] Tests: invoice generation idempotency, manual payment partial→paid, Paystack initialize amount from server, webhook signature check + idempotent success, gating with real balance, refunds/overpayments edge (manual record > balance rejected or credit noted).
+- [x] **4.1 Schema**
+  - [x] `FeeItem` (schoolId, name, amount NGN, classArmIds?, termId?, dueDate).
+  - [x] `Invoice` (schoolId, studentId, termId, total, status UNPAID/PARTIAL/PAID, dueDate) + `InvoiceLine` (feeItem, amount).
+  - [x] `Payment` (invoiceId, studentId, amount, method PAYSTACK/CASH/TRANSFER, providerRef unique, status PENDING/SUCCESS/FAILED, paidAt, recordedBy, receiptNo).
+  - [x] School Paystack settings (subaccount code / account details) in school settings.
+- [x] **4.2 Admin fees UI/API**
+  - [x] Fee items CRUD per term/class; bulk invoice generation for a class/term (skip/skip existing; idempotent).
+  - [x] Invoices list/filter (class, status, term), student fee view, totals/outstanding dashboard, export.
+  - [x] Manual payment recording (cash/transfer + reference/note) → partial/full status transitions, receipt number, audit.
+  - [x] Receipts: printable/PDF + receipt email/notification to student channels.
+- [x] **4.3 Paystack integration**
+  - [x] Service abstraction `PaymentProvider` + `PaystackProvider`.
+  - [x] `POST /api/payments/paystack/initialize` (invoiceId) — server computes amount (never trust client), generates unique reference, initializes transaction (with `subaccount` if school configured, else platform key), returns authorization URL.
+  - [x] Callback route/page verifies reference via Paystack verify API (don't trust query params alone).
+  - [x] `POST /api/webhooks/paystack`: verify signature (`x-paystack-signature` HMAC), idempotently mark payment SUCCESS + invoice status, receipt notification; ignore/replay-safe.
+  - [x] Env: `PAYSTACK_SECRET_KEY`; dev mode with mock driver or Paystack test keys.
+- [x] **4.4 Student fees UI + gating integration**
+  - [x] Student sees invoices/outstanding, pay button → redirect to Paystack, return page shows status, payment history + receipts.
+  - [x] `FeeStatusService` real implementation (outstanding = unpaid/partial invoice balances for current/all terms policy — see Open Decisions); fee-gating tests updated to real invoices; UI blocked state links to fees.
+- [x] **4.5 Tests & verification**
+  - [x] Tests: invoice generation idempotency, manual payment partial→paid, Paystack initialize amount from server, webhook signature check + idempotent success, gating with real balance, refunds/overpayments edge (manual record > balance rejected or credit noted).
 
 **Exit criteria:** a student can pay an invoice via Paystack test mode; admin can record offline payment; fee-gated result access matches real balances.
 
@@ -292,26 +292,26 @@ SAM/
 **Goal:** every school has a branded public site rendered from page-builder content, editable with drag-and-drop blocks, reachable at `slug.<root-domain>` or a verified custom domain.
 
 ### Tasks
-- [ ] **5.1 Schema + defaults**
-  - [ ] `SitePage` (schoolId, slug, title, status DRAFT/PUBLISHED, isHome, seo fields) + `SiteBlock` (pageId, type, order, config JSON, visible).
-  - [ ] Theme fields on School (logo, primary/secondary colours, maybe font choice limited).
-  - [ ] Default pages seeded on school creation (Home with hero/CTA, About, Contact, Admissions).
-- [ ] **5.2 Public API + renderer**
-  - [ ] `GET /api/public/school?host=` (or resolve via Host header) → school public profile + theme + published navigation.
-  - [ ] `GET /api/public/sites/:schoolSlug/pages/:pageSlug` → published blocks only.
-  - [ ] Public block renderer components (responsive): Hero, Rich Text, Image, Image+Text, Announcements/News feed (public announcements), Admissions CTA/form, Results Checker link, Contact, CTA banner, Gallery (optional stretch).
-  - [ ] Tenant resolution in frontend: marketing app on root domain (landing, signup, login), tenant app on school host (`src/lib/host.ts`), dev support for `slug.localhost`.
-  - [ ] Public site layout, logo/nav/footer per theme, login entry → `/login` on tenant host.
-- [ ] **5.3 Page builder editor**
-  - [ ] Admin `/admin/website`: pages list (create/rename/delete/publish toggle), editor canvas with ordered blocks, add block from library, select/edit in properties panel, drag reorder (`dnd-kit`), duplicate/delete, visibility toggle, desktop/mobile preview toggle.
-  - [ ] Theme settings panel (logo upload using storage adapter, colours).
-  - [ ] Unsaved changes indicator, save draft, publish.
-- [ ] **5.4 Domains**
-  - [ ] Admin domains UI: default `slug.<ROOT_DOMAIN>` shown; add custom domain → verification instructions (CNAME/A target), `POST .../domains/:id/verify` using DNS lookup, statuses PENDING/VERIFIED/FAILED.
-  - [ ] Backend host→school resolution checks `Domain` table (subdomain derived from slug or verified custom domain); middleware for tenant hosts.
-  - [ ] Deployment docs: wildcard DNS + wildcard TLS cert (Cloudflare or reverse proxy on-demand TLS), CORS dynamic allowlist for verified domains.
+- [x] **5.1 Schema + defaults**
+  - [x] `SitePage` (schoolId, slug, title, status DRAFT/PUBLISHED, isHome, seo fields) + `SiteBlock` (pageId, type, order, config JSON, visible).
+  - [x] Theme fields on School (logo, primary/secondary colours, maybe font choice limited).
+  - [x] Default pages seeded on school creation (Home with hero/CTA, About, Contact, Admissions).
+- [x] **5.2 Public API + renderer**
+  - [x] `GET /api/public/school?host=` (or resolve via Host header) → school public profile + theme + published navigation.
+  - [x] `GET /api/public/sites/:schoolSlug/pages/:pageSlug` → published blocks only.
+  - [x] Public block renderer components (responsive): Hero, Rich Text, Image, Image+Text, Announcements/News feed (public announcements), Admissions CTA/form, Results Checker link, Contact, CTA banner, Gallery (optional stretch).
+  - [x] Tenant resolution in frontend: marketing app on root domain (landing, signup, login), tenant app on school host (`src/lib/host.ts`), dev support for `slug.localhost`.
+  - [x] Public site layout, logo/nav/footer per theme, login entry → `/login` on tenant host.
+- [x] **5.3 Page builder editor**
+  - [x] Admin `/admin/website`: pages list (create/rename/delete/publish toggle), editor canvas with ordered blocks, add block from library, select/edit in properties panel, drag reorder (`dnd-kit`), duplicate/delete, visibility toggle, desktop/mobile preview toggle.
+  - [x] Theme settings panel (logo upload using storage adapter, colours).
+  - [x] Unsaved changes indicator, save draft, publish.
+- [x] **5.4 Domains**
+  - [x] Admin domains UI: default `slug.<ROOT_DOMAIN>` shown; add custom domain → verification instructions (CNAME/A target), `POST .../domains/:id/verify` using DNS lookup, statuses PENDING/VERIFIED/FAILED.
+  - [x] Backend host→school resolution checks `Domain` table (subdomain derived from slug or verified custom domain); middleware for tenant hosts.
+  - [x] Deployment docs: wildcard DNS + wildcard TLS cert (Cloudflare or reverse proxy on-demand TLS), CORS dynamic allowlist for verified domains.
 - [ ] **5.5 Tests & verification**
-  - [ ] Tests: draft hidden from public, publish visible, reorder persists, domain verify logic (mock dns), tenant resolution by host/subdomain/custom domain.
+  - [x] Tests: draft hidden from public, publish visible, reorder persists, domain verify logic (mock dns), tenant resolution by host/subdomain/custom domain.
   - [ ] Browser walkthrough: edit blocks, publish, view public site on `demo.localhost`; mobile + desktop screenshots.
 
 **Exit criteria:** a school can build and publish its public site using drag-and-drop blocks and view it on its subdomain.
@@ -323,17 +323,17 @@ SAM/
 **Goal:** public admissions applications flow into an admin pipeline that can convert accepted applicants into students; admins manage class timetables visible to staff/students.
 
 ### Tasks
-- [ ] **6.1 Admissions**
-  - [ ] Schema: `AdmissionApplication` (schoolId, applicant/guardian details, answers JSON, class applied, status NEW/UNDER_REVIEW/ACCEPTED/REJECTED/WAITLISTED, notes, reviewedBy, convertedStudentId).
-  - [ ] Public form block / page on school site → `POST /api/public/admissions` (rate-limited, validated, school from host/slug).
-  - [ ] Admin admissions UI: list/filter by status, detail view, status transitions + notes, accept → create student profile/user + credentials (initial password = phone, forced onboarding) and optionally assign class; audit.
-  - [ ] Admissions notification to MGT email (outbox).
-- [ ] **6.2 Timetable**
-  - [ ] Schema: `TimetablePeriod` (label, startTime, endTime, order), `TimetableSlot` (classArmId, dayOfWeek, periodId, subjectId, staffId?).
-  - [ ] Admin period structure settings + class timetable grid editor (select cell → subject/teacher; detect teacher double-booking warnings).
-  - [ ] Teacher "my schedule" view + student class timetable view; optional public widget later.
+- [x] **6.1 Admissions**
+  - [x] Schema: `AdmissionApplication` (schoolId, applicant/guardian details, answers JSON, class applied, status NEW/UNDER_REVIEW/ACCEPTED/REJECTED/WAITLISTED, notes, reviewedBy, convertedStudentId).
+  - [x] Public form block / page on school site → `POST /api/public/admissions` (rate-limited, validated, school from host/slug).
+  - [x] Admin admissions UI: list/filter by status, detail view, status transitions + notes, accept → create student profile/user + credentials (initial password = phone, forced onboarding) and optionally assign class; audit.
+  - [x] Admissions notification to MGT email (outbox).
+- [x] **6.2 Timetable**
+  - [x] Schema: `TimetablePeriod` (label, startTime, endTime, order), `TimetableSlot` (classArmId, dayOfWeek, periodId, subjectId, staffId?).
+  - [x] Admin period structure settings + class timetable grid editor (select cell → subject/teacher; detect teacher double-booking warnings).
+  - [x] Teacher "my schedule" view + student class timetable view; optional public widget later.
 - [ ] **6.3 Tests & verification**
-  - [ ] Tests: admissions submit public → admin accept converts with onboarding flags; timetable slot uniqueness, teacher conflict detection, role-scoped views.
+  - [x] Tests: admissions submit public → admin accept converts with onboarding flags; timetable slot uniqueness, teacher conflict detection, role-scoped views.
   - [ ] Browser walkthrough public admissions → admin accept → student login; timetable edit + student view.
 
 **Exit criteria:** admissions pipeline and class timetables work end-to-end for all roles.
@@ -345,23 +345,23 @@ SAM/
 **Goal:** SAM can charge schools per term/year with tiered plans, enforce limits, and handle renewals gracefully without holding data hostage. (Model per monetization discussion: flat per-school, billed per term, annual discount, all modules included in paid tiers.)
 
 ### Tasks
-- [ ] **7.1 Schema**
-  - [ ] `Plan` (code, name, price NGN per term, student band max, features JSON e.g. customDomain, feePayments, smsCreditsAllowance, branding).
-  - [ ] `Subscription` (schoolId, planId, status TRIAL/ACTIVE/PAST_DUE/GRACE/CANCELED, currentPeriodStart/End, billingCycle TERM/ANNUAL, cancelAtPeriodEnd, trialEndsAt).
-  - [ ] `BillingInvoice` (schoolId, subscriptionId, amount, period, status, payment method/reference) + `BillingPayment` or reuse Payment with scope.
-  - [ ] Plan limits config (student count check at term start with grace buffer; feature gates: custom domain, fees module, branding removal, SMS credits).
-- [ ] **7.2 Subscription lifecycle**
-  - [ ] On school signup: auto-create TRIAL subscription (e.g., 14 days or current term pilot) with plan limits.
-  - [ ] Admin billing page: current plan, usage (student count), renewal date, invoices/receipts, plan upgrade/downgrade UI, pay renewal via Paystack (platform account — not school subaccount) + manual bank-transfer marking by platform admin.
-  - [ ] Renewal reminders via email (outbox) at e.g. 14/7/1 days before period end.
-  - [ ] Grace behavior: past due → 7-day grace → read-only mode (site stays up, admin can view/export/pay; write actions disabled). Never delete data. Downgrade at period end, not mid-term.
-  - [ ] Plan limit enforcement middleware/helpers (e.g., free plan max students, custom domain requires paid plan, paid-only modules) with friendly upgrade messaging.
-  - [ ] Platform admin billing controls: mark bank transfer paid, extend trial, set custom pricing/percentage discount for founding schools, comp subscription.
-- [ ] **7.3 Pricing page & signup flow**
-  - [ ] Public `/pricing` page with tiers + FAQ; signup picks plan (default free trial).
-  - [ ] Feature comparison; links from landing.
-- [ ] **7.4 Tests**
-  - [ ] Tests: trial creation, limit checks (student cap, custom domain gate), webhook/manual billing payment renewal extends period, grace → read-only enforcement, no destructive downgrade, reminder scheduling.
+- [x] **7.1 Schema**
+  - [x] `Plan` (code, name, price NGN per term, student band max, features JSON e.g. customDomain, feePayments, smsCreditsAllowance, branding).
+  - [x] `Subscription` (schoolId, planId, status TRIAL/ACTIVE/PAST_DUE/GRACE/CANCELED, currentPeriodStart/End, billingCycle TERM/ANNUAL, cancelAtPeriodEnd, trialEndsAt).
+  - [x] `BillingInvoice` (schoolId, subscriptionId, amount, period, status, payment method/reference) + `BillingPayment` or reuse Payment with scope.
+  - [x] Plan limits config (student count check at term start with grace buffer; feature gates: custom domain, fees module, branding removal, SMS credits).
+- [x] **7.2 Subscription lifecycle**
+  - [x] On school signup: auto-create TRIAL subscription (e.g., 14 days or current term pilot) with plan limits.
+  - [x] Admin billing page: current plan, usage (student count), renewal date, invoices/receipts, plan upgrade/downgrade UI, pay renewal via Paystack (platform account — not school subaccount) + manual bank-transfer marking by platform admin.
+  - [x] Renewal reminders via email (outbox) at e.g. 14/7/1 days before period end.
+  - [x] Grace behavior: past due → 7-day grace → read-only mode (site stays up, admin can view/export/pay; write actions disabled). Never delete data. Downgrade at period end, not mid-term.
+  - [x] Plan limit enforcement middleware/helpers (e.g., free plan max students, custom domain requires paid plan, paid-only modules) with friendly upgrade messaging.
+  - [x] Platform admin billing controls: mark bank transfer paid, extend trial, set custom pricing/percentage discount for founding schools, comp subscription.
+- [x] **7.3 Pricing page & signup flow**
+  - [x] Public `/pricing` page with tiers + FAQ; signup picks plan (default free trial).
+  - [x] Feature comparison; links from landing.
+- [x] **7.4 Tests**
+  - [x] Tests: trial creation, limit checks (student cap, custom domain gate), webhook/manual billing payment renewal extends period, grace → read-only enforcement, no destructive downgrade, reminder scheduling.
 
 **Exit criteria:** a new school starts on a trial, can pay for a plan, limits are enforced, and non-payment gracefully degrades to read-only.
 
@@ -372,31 +372,31 @@ SAM/
 **Goal:** production-ready system deployed with real providers and 1–3 pilot schools onboarded.
 
 ### Tasks
-- [ ] **8.1 Real provider wiring**
-  - [ ] Email: Resend or SMTP adapter with verified sending domain; templates for invite, reset, announcement, receipt, MGT copy, billing reminders.
-  - [ ] SMS: Termii (or chosen) adapter with sender ID + credits/usage tracking.
-  - [ ] WhatsApp: Meta Cloud API adapter with approved templates; fallback behavior documented.
+- [x] **8.1 Real provider wiring**
+  - [x] Email: Resend or SMTP adapter with verified sending domain; templates for invite, reset, announcement, receipt, MGT copy, billing reminders.
+  - [x] SMS: Termii (or chosen) adapter with sender ID + credits/usage tracking.
+  - [x] WhatsApp: Meta Cloud API adapter with approved templates; fallback behavior documented.
   - [ ] Paystack live keys + subaccount setup guide for schools; webhook URL config; test in test mode.
-  - [ ] Storage: S3-compatible adapter for logos/uploads/attachments; file type/size validation; signed URLs.
-  - [ ] Teacher/student optional notifications enum mapping.
-- [ ] **8.2 Platform super-admin**
-  - [ ] `/platform` console: schools list/search (status, plan, student count), suspend/activate (with reason, audited), view domains/subscriptions, module defaults, audit log viewer, create school manually, support impersonation (optional, audited + banner).
-  - [ ] Separate auth/role guard for platform admins.
+  - [x] Storage: S3-compatible adapter for logos/uploads/attachments; file type/size validation; signed URLs.
+  - [x] Teacher/student optional notifications enum mapping.
+- [x] **8.2 Platform super-admin**
+  - [x] `/platform` console: schools list/search (status, plan, student count), suspend/activate (with reason, audited), view domains/subscriptions, module defaults, audit log viewer, create school manually, support impersonation (optional, audited + banner).
+  - [x] Separate auth/role guard for platform admins.
 - [ ] **8.3 Security & reliability hardening**
-  - [ ] Rate limiting on auth, OTP, forgot-password, admissions, public endpoints (in-memory or DB-backed).
-  - [ ] CORS allowlist: root domain + wildcard subdomains + verified custom domains; helmet/CSP review.
-  - [ ] Authorization audit: every school-scoped endpoint checks membership + role + resource ownership; student isolation tests.
-  - [ ] Validation audit (all bodies/queries/params); SQL injection safe via Prisma; XSS safe (no dangerouslySetInnerHTML on user content; sanitize rich text).
-  - [ ] Upload validation, signed storage access, secrets in `.env` only, password policy, session revocation on password change/reset.
+  - [x] Rate limiting on auth, OTP, forgot-password, admissions, public endpoints (in-memory or DB-backed).
+  - [x] CORS allowlist: root domain + wildcard subdomains + verified custom domains; helmet/CSP review.
+  - [x] Authorization audit: every school-scoped endpoint checks membership + role + resource ownership; student isolation tests.
+  - [x] Validation audit (all bodies/queries/params); SQL injection safe via Prisma; XSS safe (no dangerouslySetInnerHTML on user content; sanitize rich text).
+  - [x] Upload validation, signed storage access, secrets in `.env` only, password policy, session revocation on password change/reset.
   - [ ] Audit log coverage: results publish, score overrides, admin password reset, fee adjustments, plan/school changes, impersonation.
   - [ ] DB backups + restore check; health endpoints; structured logging; error tracking (Sentry optional); uptime monitoring.
   - [ ] Performance: pagination everywhere, DB indexes on FKs/composites, image compression, avoid N+1 in result/announcement fan-out; load-check class import & score processing.
 - [ ] **8.4 Quality & demo readiness**
   - [ ] Integration test suite green in CI (GitHub Actions: lint, typecheck, build, tests).
-  - [ ] Seed demo script with realistic school (classes, students, scores, invoices, announcements, site pages).
-  - [ ] Accessibility pass (labels, focus states, keyboard builder reorder alternative buttons).
-  - [ ] Frontend error boundaries, loading/empty/error states, toast notifications.
-  - [ ] Export endpoints: students Excel, results broadsheet/report cards, invoices/payments, site content JSON, full school data export.
+  - [x] Seed demo script with realistic school (classes, students, scores, invoices, announcements, site pages).
+  - [x] Accessibility pass (labels, focus states, keyboard builder reorder alternative buttons).
+  - [x] Frontend error boundaries, loading/empty/error states, toast notifications.
+  - [x] Export endpoints: students Excel, results broadsheet/report cards, invoices/payments, site content JSON, full school data export.
 - [ ] **8.5 Deployment & pilot**
   - [ ] Deployment setup: backend (Node) + frontend static build + managed Postgres; envs staging/prod; migration run in deploy; HTTPS.
   - [ ] Wildcard DNS (`*.ROOT_DOMAIN`) + wildcard/on-demand TLS for custom domains; document setup for custom domains.

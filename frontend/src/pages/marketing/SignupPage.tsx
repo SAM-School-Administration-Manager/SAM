@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Alert } from '../../components/ui/Alert'
 import { TextField } from '../../components/ui/TextField'
 import { ApiError, apiFetch, fieldErrorsFrom } from '../../lib/api'
+import { formatNaira } from '../../lib/money'
 import { buildSuggestedSlug, isValidSlug, rootDomain, sanitizeSlugInput } from '../../lib/slug'
-import type { SlugAvailability, SignupInput } from '../../lib/types'
+import type { PlanPublic, PublicPlansResponse, SlugAvailability, SignupInput } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
 import { AuthLayout, BackToHomeLink } from '../../layouts/AuthLayout'
 
@@ -19,6 +21,33 @@ type SlugCheck = {
 
 export function SignupPage() {
   const { signup } = useAuth()
+  const [searchParams] = useSearchParams()
+  const selectedPlanCode = searchParams.get('plan')?.trim() || null
+
+  const plansQuery = useQuery({
+    queryKey: ['public-plans'],
+    queryFn: () => apiFetch<PublicPlansResponse>('/public/plans', { auth: false }),
+    enabled: Boolean(selectedPlanCode),
+    retry: false,
+  })
+  const selectedPlan: PlanPublic | undefined = selectedPlanCode
+    ? plansQuery.data?.plans.find((plan) => plan.code === selectedPlanCode)
+    : undefined
+
+  function planSummaryText(): string {
+    if (!selectedPlanCode) return "You'll start on a 14-day free trial."
+    const planName = selectedPlan?.name ?? selectedPlanCode
+    if (!selectedPlan) {
+      return `Selected plan: ${planName} — you'll start on a 14-day free trial.`
+    }
+    if (selectedPlan.isCustomPricing) {
+      return `Selected plan: ${planName} — you'll start on a 14-day free trial. Custom pricing is confirmed by SAM.`
+    }
+    if (selectedPlan.pricePerTerm === 0) {
+      return `Selected plan: ${planName} — you'll start on a 14-day free trial, then stay on the Free plan.`
+    }
+    return `Selected plan: ${planName} — you'll start on a 14-day free trial, then ${formatNaira(selectedPlan.pricePerTerm)} per term (placeholder pricing).`
+  }
 
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -111,6 +140,7 @@ export function SignupPage() {
       password,
       schoolName: schoolName.trim(),
       ...(isManualSlug ? { schoolSlug: effectiveSlug } : {}),
+      ...(selectedPlan && !selectedPlan.isCustomPricing ? { planCode: selectedPlan.code } : {}),
     }
 
     setSubmitting(true)
@@ -221,6 +251,26 @@ export function SignupPage() {
         Set up your administrator account and school workspace. You can configure classes, staff and
         your public site next.
       </p>
+
+      <div className="mt-md flex flex-col gap-xs rounded-xl border border-outline-variant/70 bg-surface-container-low px-md py-sm">
+        <p className="font-body text-body-sm text-on-surface-variant">{planSummaryText()}</p>
+        <div className="flex flex-wrap items-center gap-md">
+          <Link
+            to="/pricing"
+            className="font-label text-label-md text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Compare plans
+          </Link>
+          {selectedPlanCode && (
+            <Link
+              to="/pricing"
+              className="font-body text-body-sm text-on-surface-variant underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              Change selected plan
+            </Link>
+          )}
+        </div>
+      </div>
 
       <form onSubmit={handleSubmit} noValidate className="mt-xl flex flex-col gap-md">
         {formError && <Alert>{formError}</Alert>}

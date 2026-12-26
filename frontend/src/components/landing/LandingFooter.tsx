@@ -32,6 +32,12 @@ export function LandingFooter() {
             </a>
           ))}
           <Link
+            to="/pricing"
+            className="font-label text-label-md text-on-surface-variant transition-colors duration-150 hover:text-primary"
+          >
+            Pricing
+          </Link>
+          <Link
             to="/login"
             className="font-label text-label-md text-on-surface-variant transition-colors duration-150 hover:text-primary"
           >

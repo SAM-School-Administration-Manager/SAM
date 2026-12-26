@@ -1,7 +1,12 @@
 import { useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '../../../components/ui/Alert'
-import { ApiError, apiFetch, fieldErrorsFrom } from '../../../lib/api'
+import {
+  ApiError,
+  apiFetch,
+  errorDetails as apiErrorDetails,
+  fieldErrorsFrom,
+} from '../../../lib/api'
 import type { ClassArm, CredentialRow, PasswordRecipeField, Student } from '../../../lib/types'
 import { CredentialSlips } from './CredentialSlips'
 import { PasswordRecipePicker } from './PasswordRecipePicker'
@@ -222,8 +227,9 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
       } else {
         setError(err.message)
       }
-      if (err.details?.length) {
-        setErrorDetails(err.details.map((detail) => `${detail.path}: ${detail.message}`))
+      const detailList = apiErrorDetails(err)
+      if (detailList.length) {
+        setErrorDetails(detailList.map((detail) => `${detail.path}: ${detail.message}`))
       }
     } else {
       setError(fallback)

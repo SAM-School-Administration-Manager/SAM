@@ -114,6 +114,19 @@ studentsRouter.get('/credentials/export', async (req, res) => {
   res.status(200).send(buffer)
 })
 
+studentsRouter.get('/export', async (req, res) => {
+  const { buffer, fileName } = await studentsService.exportStudentsExcel(
+    req.membership!.schoolId,
+    req.authUser!.id,
+  )
+  res.setHeader(
+    'Content-Type',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  )
+  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
+  res.status(200).send(buffer)
+})
+
 studentsRouter.get('/', validateQuery(studentListQuerySchema), async (req, res) => {
   const filters = req.validatedQuery as StudentListQuery
   const students = await studentsService.listStudents(req.membership!.schoolId, filters)

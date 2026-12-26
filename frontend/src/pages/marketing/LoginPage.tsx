@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert } from '../../components/ui/Alert'
 import { TextField } from '../../components/ui/TextField'
-import { ApiError } from '../../lib/api'
+import { ApiError, errorDetails } from '../../lib/api'
 import { currentSchoolSlug, rootDomain } from '../../lib/slug'
 import { useAuth } from '../../lib/useAuth'
 import { AuthLayout, authActionLinkClass } from '../../layouts/AuthLayout'
@@ -106,6 +106,15 @@ function StudentLoginForm({ schoolSlug }: { schoolSlug: string }) {
           error={errors.password}
         />
 
+        <div className="-mt-xs text-right">
+          <Link
+            to="/forgot-password"
+            className="font-label text-label-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Forgot password?
+          </Link>
+        </div>
+
         <button
           type="submit"
           disabled={submitting}
@@ -170,11 +179,12 @@ function EmailLoginForm() {
       await login({ email: email.trim().toLowerCase(), password })
     } catch (error) {
       if (error instanceof ApiError && error.code === 'VALIDATION_ERROR') {
+        const details = errorDetails(error)
         setErrors({
-          ...(error.details?.some((detail) => detail.path === 'email')
+          ...(details.some((detail) => detail.path === 'email')
             ? { email: 'Enter a valid email address' }
             : {}),
-          ...(error.details?.some((detail) => detail.path === 'password')
+          ...(details.some((detail) => detail.path === 'password')
             ? { password: 'Password is required' }
             : {}),
         })
@@ -243,6 +253,15 @@ function EmailLoginForm() {
           onChange={(event) => setPassword(event.target.value)}
           error={errors.password}
         />
+
+        <div className="-mt-xs text-right">
+          <Link
+            to="/forgot-password"
+            className="font-label text-label-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          >
+            Forgot password?
+          </Link>
+        </div>
 
         <button
           type="submit"

@@ -69,6 +69,11 @@ export function RedirectIfAuthenticated({
     return <FullPageLoader label="Checking your session…" />
   }
   if (status === 'authenticated') {
+    if (user?.platformRole === 'PLATFORM_ADMIN' && !activeSchool) {
+      const destination =
+        from && (from === '/platform' || from.startsWith('/platform/')) ? from : '/platform'
+      return <Navigate to={destination} replace />
+    }
     if (!activeSchool) {
       return <Navigate to="/onboarding" replace />
     }
@@ -183,7 +188,7 @@ export function RequireRole({
   const onboarding = resolveOnboarding(rawOnboarding, Boolean(user?.mustChangePassword), activeSchool)
 
   if (user?.platformRole === 'PLATFORM_ADMIN' && !activeSchool) {
-    return <Navigate to="/onboarding" replace />
+    return <Navigate to="/platform" replace />
   }
   if (!activeSchool || !roles.includes(activeSchool.role)) {
     if (activeSchool && (onboarding.required || onboarding.mustChangePassword)) {
@@ -199,6 +204,25 @@ export function RequireRole({
       )
     }
     return <Navigate to={homeForRole(activeSchool?.role)} replace />
+  }
+  return children
+}
+
+export function RequirePlatformAdmin({ children }: { children: ReactNode }) {
+  const { status, user, activeSchool } = useAuth()
+  const location = useLocation()
+
+  if (status === 'loading') {
+    return <FullPageLoader label="Checking your session…" />
+  }
+  if (status === 'unauthenticated') {
+    return <Navigate to="/login" replace state={{ from: location }} />
+  }
+  if (user?.platformRole !== 'PLATFORM_ADMIN') {
+    if (activeSchool) {
+      return <Navigate to={homeForRole(activeSchool.role)} replace />
+    }
+    return <Navigate to="/onboarding" replace />
   }
   return children
 }

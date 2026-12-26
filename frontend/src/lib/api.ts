@@ -13,9 +13,9 @@ export type ValidationDetail = {
 export class ApiError extends Error {
   readonly status: number
   readonly code: string
-  readonly details?: ValidationDetail[]
+  readonly details?: unknown
 
-  constructor(status: number, code: string, message: string, details?: ValidationDetail[]) {
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message)
     this.name = 'ApiError'
     this.status = status
@@ -24,10 +24,34 @@ export class ApiError extends Error {
   }
 }
 
+export function errorDetails(error: unknown): ValidationDetail[] {
+  if (!(error instanceof ApiError) || !Array.isArray(error.details)) return []
+  return error.details.filter(
+    (detail): detail is ValidationDetail =>
+      typeof detail === 'object' &&
+      detail !== null &&
+      typeof (detail as ValidationDetail).path === 'string' &&
+      typeof (detail as ValidationDetail).message === 'string',
+  )
+}
+
+export function feeGatingBalance(error: unknown): number | null {
+  if (!(error instanceof ApiError) || error.code !== 'FEE_GATING') return null
+  const details = error.details
+  if (
+    typeof details === 'object' &&
+    details !== null &&
+    'balance' in details &&
+    typeof (details as { balance?: unknown }).balance === 'number'
+  ) {
+    return (details as { balance: number }).balance
+  }
+  return null
+}
+
 export function fieldErrorsFrom(error: unknown): Record<string, string> {
-  if (!(error instanceof ApiError) || !error.details) return {}
   const errors: Record<string, string> = {}
-  for (const detail of error.details) {
+  for (const detail of errorDetails(error)) {
     if (detail.path && !errors[detail.path]) {
       errors[detail.path] = detail.message
     }
@@ -247,12 +271,29 @@ export async function apiFetchBlob(
 }
 
 export function saveBlob(download: BlobDownload, fallbackName: string): void {
-  const url = URL.createObjectURL(download.blob)
+  if (typeof document === 'undefined') return
+  const canCreateObjectUrl =
+    typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+  const url = canCreateObjectUrl ? URL.createObjectURL(download.blob) : ''
   const link = document.createElement('a')
   link.href = url
   link.download = download.fileName ?? fallbackName
+  link.style.display = 'none'
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(url)
+  if (canCreateObjectUrl && typeof URL.revokeObjectURL === 'function') {
+    URL.revokeObjectURL(url)
+  }
 }
+
+/**
+ * Download an authenticated endpoint as a file. Uses the filename from the
+ * Content-Disposition header when present, otherwise `fallbackName`.
+ */
+export async function downloadFile(path: string, fallbackName: string): Promise<void> {
+  const download = await apiFetchBlob(path)
+  saveBlob(download, fallbackName)
+}
+
+export const apiDownload = downloadFile

@@ -100,7 +100,7 @@ export async function addChannel(userId: string, input: AddChannelInput) {
       userId,
       relationship: input.relationship ?? 'SELF',
     },
-    update: {},
+    update: input.relationship ? { relationship: input.relationship } : {},
   })
 
   if (channel.verifiedAt && link.verifiedAt) {
@@ -206,4 +206,60 @@ export async function verifyChannel(userId: string, channelId: string, input: Ve
   })
 
   return serialize(updated)
+}
+
+export async function removeChannel(userId: string, channelId: string) {
+  const schoolId = await resolveUserSchoolId(userId)
+  const link = await prisma.channelLink.findFirst({
+    where: { channelId, userId, channel: { schoolId } },
+    include: { channel: true },
+  })
+  if (!link) {
+    throw new AppError(404, 'CHANNEL_NOT_FOUND', 'Channel not found')
+  }
+
+  const membership = await prisma.membership.findUnique({
+    where: { userId_schoolId: { userId, schoolId } },
+    select: { role: true },
+  })
+
+  const verified = Boolean(link.verifiedAt && link.channel.verifiedAt)
+  if (membership?.role === 'STUDENT' && verified) {
+    const otherVerified = await prisma.channelLink.findFirst({
+      where: {
+        userId,
+        id: { not: link.id },
+        verifiedAt: { not: null },
+        channel: { schoolId, verifiedAt: { not: null } },
+      },
+      select: { id: true },
+    })
+    if (!otherVerified) {
+      throw new AppError(
+        403,
+        'LAST_VERIFIED_CHANNEL',
+        'You must keep at least one verified recovery channel. Add and verify another channel before removing this one.',
+      )
+    }
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.channelLink.delete({ where: { id: link.id } })
+    const remainingLinks = await tx.channelLink.count({
+      where: { channelId: link.channelId },
+    })
+    if (remainingLinks === 0) {
+      await tx.announcementChannel.delete({ where: { id: link.channelId } })
+    }
+    await recordAudit(tx, {
+      schoolId,
+      actorUserId: userId,
+      action: 'channel.removed',
+      targetType: 'AnnouncementChannel',
+      targetId: link.channelId,
+      metadata: { type: link.channel.type },
+    })
+  })
+
+  return { message: 'Channel removed' }
 }

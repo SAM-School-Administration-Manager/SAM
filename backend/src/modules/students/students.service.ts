@@ -14,6 +14,7 @@ import { hashPassword } from '../../lib/password.js'
 import { normalizePhone } from '../../lib/phone.js'
 import { prisma } from '../../lib/prisma.js'
 import { buildImportTemplateWorkbook, parseStudentImportWorkbook } from '../../lib/studentExcel.js'
+import { assertStudentLimit } from '../billing/limits.service.js'
 import type {
   CommitImportInput,
   CreateStudentInput,
@@ -393,6 +394,8 @@ export async function commitImport(
     )
   }
 
+  await assertStudentLimit(schoolId, validated.rows.length)
+
   const prepared: Array<{
     row: ValidatedImportRow
     passwordHash: string
@@ -608,6 +611,7 @@ export async function createStudent(
     guardianPhone,
   })
   const initialPassword = validateRecipePassword(source, input.passwordFields)
+  await assertStudentLimit(schoolId, 1)
   const passwordHash = await hashPassword(initialPassword)
 
   const created = await prisma.$transaction(async (tx) => {
@@ -925,6 +929,63 @@ export async function exportCredentialsExcel(
     buffer,
     fileName: `student-credentials-${new Date().toISOString().slice(0, 10)}.xlsx`,
   }
+}
+
+export async function exportStudentsExcel(schoolId: string, actorUserId: string) {
+  const students = await prisma.studentProfile.findMany({
+    where: { schoolId },
+    include: {
+      user: { select: { name: true } },
+      classArm: { select: { level: true, arm: true } },
+    },
+    orderBy: [{ admissionNo: 'asc' }],
+  })
+
+  const ExcelJS = (await import('exceljs')).default
+  const workbook = new ExcelJS.Workbook()
+  workbook.creator = 'SAM'
+  workbook.title = 'Students'
+  const sheet = workbook.addWorksheet('Students')
+  sheet.columns = [
+    { header: 'Admission No', key: 'admissionNo', width: 18 },
+    { header: 'Full Name', key: 'fullName', width: 30 },
+    { header: 'Class', key: 'className', width: 18 },
+    { header: 'Gender', key: 'gender', width: 12 },
+    { header: 'Date of Birth', key: 'dateOfBirth', width: 16 },
+    { header: 'Phone', key: 'phone', width: 18 },
+    { header: 'Guardian Name', key: 'guardianName', width: 24 },
+    { header: 'Guardian Phone', key: 'guardianPhone', width: 18 },
+    { header: 'Status', key: 'status', width: 12 },
+    { header: 'Created At', key: 'createdAt', width: 22 },
+  ]
+  sheet.getRow(1).font = { bold: true }
+  sheet.views = [{ state: 'frozen', ySplit: 1 }]
+  for (const student of students) {
+    sheet.addRow({
+      admissionNo: student.admissionNo,
+      fullName: student.user.name,
+      className: classLabelOf(student.classArm) ?? '',
+      gender: student.gender ?? '',
+      dateOfBirth: student.dateOfBirth ? student.dateOfBirth.toISOString().slice(0, 10) : '',
+      phone: student.phone ?? '',
+      guardianName: student.guardianName ?? '',
+      guardianPhone: student.guardianPhone ?? '',
+      status: student.status,
+      createdAt: student.createdAt.toISOString(),
+    })
+  }
+
+  await recordAudit(prisma, {
+    schoolId,
+    actorUserId,
+    action: 'students.exported',
+    targetType: 'School',
+    targetId: schoolId,
+    metadata: { count: students.length },
+  })
+
+  const buffer = Buffer.from(await workbook.xlsx.writeBuffer())
+  return { buffer, fileName: 'students.xlsx' }
 }
 
 export async function resetStudentPassword(

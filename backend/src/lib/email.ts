@@ -1,4 +1,4 @@
-import { env } from '../config/env.js'
+import { getEmailProvider } from './providers/index.js'
 
 export type EmailMessage = {
   to: string
@@ -7,12 +7,9 @@ export type EmailMessage = {
 }
 
 /**
- * Dev driver for Phase 1: logs invitations in development only.
- * A real provider adapter replaces this in Phase 8.
+ * Direct transactional email helper (e.g. staff invites). Uses the configured
+ * email provider; in dev/test mode the mock provider logs instead of sending.
  */
 export async function sendEmail(message: EmailMessage): Promise<void> {
-  if (env.NODE_ENV === 'development') {
-    console.log(`[dev-email] To: ${message.to} | Subject: ${message.subject}`)
-    console.log(`[dev-email] ${message.text}`)
-  }
+  await getEmailProvider().send(message)
 }

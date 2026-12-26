@@ -6,6 +6,7 @@ import {
   apiFetch,
   apiFetchBlob,
   apiUpload,
+  errorDetails,
   saveBlob,
 } from '../../../lib/api'
 import type {
@@ -22,8 +23,9 @@ import {
 } from './styles'
 
 function errorDetailsOf(error: unknown): string[] {
-  if (error instanceof ApiError && error.details?.length) {
-    return error.details.map((detail) => `${detail.path}: ${detail.message}`)
+  if (error instanceof ApiError) {
+    const details = errorDetails(error)
+    if (details.length) return details.map((detail) => `${detail.path}: ${detail.message}`)
   }
   return []
 }

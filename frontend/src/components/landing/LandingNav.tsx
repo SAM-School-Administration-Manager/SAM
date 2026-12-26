@@ -33,6 +33,12 @@ export function LandingNav() {
               {link.label}
             </a>
           ))}
+          <Link
+            to="/pricing"
+            className="font-label text-label-md text-on-surface transition-colors duration-150 hover:text-accent"
+          >
+            Pricing
+          </Link>
         </nav>
 
         <div className="flex items-center gap-sm md:gap-md">
@@ -77,6 +83,13 @@ export function LandingNav() {
               {link.label}
             </a>
           ))}
+          <Link
+            to="/pricing"
+            onClick={() => setMenuOpen(false)}
+            className="rounded-md px-md py-sm font-label text-label-md text-on-surface transition-colors duration-150 hover:bg-surface-container-low hover:text-accent"
+          >
+            Pricing
+          </Link>
           <Link
             to="/login"
             onClick={() => setMenuOpen(false)}

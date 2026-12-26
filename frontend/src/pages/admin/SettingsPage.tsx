@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '../../components/ui/Alert'
 import { TextField } from '../../components/ui/TextField'
-import { ApiError, apiFetch, fieldErrorsFrom } from '../../lib/api'
+import { useToast } from '../../components/ui/Toast'
+import { ApiError, apiDownload, apiFetch, fieldErrorsFrom } from '../../lib/api'
 import type { SchoolDetail, SchoolModules } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
 
@@ -29,6 +30,11 @@ type FormState = {
   address: string
   motto: string
   mgtEmails: string
+  resultsFeeGating: boolean
+  paystackSubaccountCode: string
+  paystackSubaccountName: string
+  paystackBankName: string
+  paystackAccountNumber: string
   modules: SchoolModules
 }
 
@@ -46,6 +52,14 @@ function toFormState(school: SchoolDetail): FormState {
     mgtEmails: Array.isArray(settings.mgtEmails)
       ? settings.mgtEmails.filter((email): email is string => typeof email === 'string').join(', ')
       : '',
+    resultsFeeGating: settings.resultsFeeGating === true,
+    paystackSubaccountCode:
+      typeof settings.paystackSubaccountCode === 'string' ? settings.paystackSubaccountCode : '',
+    paystackSubaccountName:
+      typeof settings.paystackSubaccountName === 'string' ? settings.paystackSubaccountName : '',
+    paystackBankName: typeof settings.paystackBankName === 'string' ? settings.paystackBankName : '',
+    paystackAccountNumber:
+      typeof settings.paystackAccountNumber === 'string' ? settings.paystackAccountNumber : '',
     modules: { ...school.modules },
   }
 }
@@ -57,8 +71,22 @@ const primaryButtonClass =
 
 function SettingsForm({ school }: { school: SchoolDetail }) {
   const queryClient = useQueryClient()
+  const toast = useToast()
   const [form, setForm] = useState<FormState>(() => toFormState(school))
   const [saved, setSaved] = useState(false)
+  const [exporting, setExporting] = useState(false)
+
+  async function handleExportData() {
+    setExporting(true)
+    try {
+      await apiDownload(`/schools/${school.id}/export`, 'school-export.json')
+      toast.success('School data export downloaded.')
+    } catch (error) {
+      toast.error(error instanceof ApiError ? error.message : 'Could not export school data.')
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const mutation = useMutation({
     mutationFn: (payload: unknown) =>
@@ -95,6 +123,11 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
           .split(/[\s,;]+/)
           .map((email) => email.trim())
           .filter(Boolean),
+        resultsFeeGating: form.resultsFeeGating,
+        paystackSubaccountCode: form.paystackSubaccountCode.trim(),
+        paystackSubaccountName: form.paystackSubaccountName.trim(),
+        paystackBankName: form.paystackBankName.trim(),
+        paystackAccountNumber: form.paystackAccountNumber.trim(),
       },
       modules: form.modules,
     })
@@ -261,6 +294,70 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
       </section>
 
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
+        <h2 className="font-title text-title-lg text-on-surface">Paystack payments</h2>
+        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+          Connect your school&apos;s Paystack subaccount so online fee payments settle directly to
+          the school. Leave blank to collect into the platform account.
+        </p>
+        <div className="mt-lg grid grid-cols-1 gap-md md:grid-cols-2">
+          <TextField
+            id="paystack-subaccount-code"
+            label="Paystack subaccount code"
+            placeholder="ACCT_xxxxxxxx"
+            value={form.paystackSubaccountCode}
+            onChange={(event) => update('paystackSubaccountCode', event.target.value)}
+            error={errors['settings.paystackSubaccountCode']}
+          />
+          <TextField
+            id="paystack-subaccount-name"
+            label="Subaccount business name"
+            value={form.paystackSubaccountName}
+            onChange={(event) => update('paystackSubaccountName', event.target.value)}
+            error={errors['settings.paystackSubaccountName']}
+          />
+          <TextField
+            id="paystack-bank-name"
+            label="Bank name"
+            value={form.paystackBankName}
+            onChange={(event) => update('paystackBankName', event.target.value)}
+            error={errors['settings.paystackBankName']}
+          />
+          <TextField
+            id="paystack-account-number"
+            label="Account number"
+            value={form.paystackAccountNumber}
+            onChange={(event) => update('paystackAccountNumber', event.target.value)}
+            error={errors['settings.paystackAccountNumber']}
+          />
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
+        <h2 className="font-title text-title-lg text-on-surface">Results access</h2>
+        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+          Control whether students must clear outstanding fees for a term before viewing that
+          term&apos;s published results.
+        </p>
+        <label className="mt-md flex cursor-pointer items-start justify-between gap-md rounded-xl border border-outline-variant/60 p-md">
+          <span className="min-w-0">
+            <span className="block font-label text-label-md text-on-surface">
+              Require fees cleared to view results
+            </span>
+            <span className="mt-[2px] block font-body text-body-sm text-on-surface-variant">
+              When on, students with an outstanding balance for a term are blocked from opening
+              that term&apos;s published results. Default off.
+            </span>
+          </span>
+          <input
+            type="checkbox"
+            checked={form.resultsFeeGating}
+            onChange={(event) => update('resultsFeeGating', event.target.checked)}
+            className="mt-[2px] h-5 w-5 shrink-0 accent-primary"
+          />
+        </label>
+      </section>
+
+      <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
         <h2 className="font-title text-title-lg text-on-surface">Modules</h2>
         <p className="mt-xs font-body text-body-sm text-on-surface-variant">
           Turn school modules on or off. Disabled modules stay hidden for your school.
@@ -294,6 +391,25 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
               </label>
             )
           })}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
+        <h2 className="font-title text-title-lg text-on-surface">Data export</h2>
+        <p className="mt-xs max-w-2xl font-body text-body-sm text-on-surface-variant">
+          Download a full copy of this school&apos;s data — profile, academic setup, students,
+          staff, results, fees, announcements and website content — as a JSON file for backup or
+          migration.
+        </p>
+        <div className="mt-md">
+          <button
+            type="button"
+            onClick={() => void handleExportData()}
+            disabled={exporting}
+            className="inline-flex h-10 items-center justify-center gap-sm rounded-full border border-outline-variant bg-surface px-md font-label text-label-md text-on-surface transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {exporting ? 'Exporting…' : 'Download all school data (JSON)'}
+          </button>
         </div>
       </section>
 

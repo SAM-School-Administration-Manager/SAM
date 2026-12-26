@@ -9,11 +9,14 @@ import {
   IconMenu,
   IconNotices,
   IconOverview,
+  IconResults,
   IconSettings,
+  IconShield,
   IconSite,
   IconStaff,
   IconUsers,
 } from '../components/icons'
+import { NotificationBell } from '../components/notifications/NotificationBell'
 import { schoolHostname } from '../lib/slug'
 import { useAuth } from '../lib/useAuth'
 
@@ -25,12 +28,14 @@ type ModuleLink = {
 }
 
 const MODULE_LINKS: ModuleLink[] = [
-  { label: 'Admissions', icon: IconAdmissions, phase: 'Phase 6' },
+  { label: 'Admissions', icon: IconAdmissions, phase: 'Phase 6', to: '/admin/admissions' },
   { label: 'Students', icon: IconUsers, phase: 'Phase 1', to: '/admin/students' },
   { label: 'Staff', icon: IconStaff, phase: 'Phase 1', to: '/admin/staff' },
-  { label: 'Fees', icon: IconFees, phase: 'Phase 4' },
-  { label: 'Notices', icon: IconNotices, phase: 'Phase 2' },
-  { label: 'School site', icon: IconSite, phase: 'Phase 5' },
+  { label: 'Timetable', icon: IconCalendar, phase: 'Phase 6', to: '/admin/timetable' },
+  { label: 'Fees', icon: IconFees, phase: 'Phase 4', to: '/admin/fees' },
+  { label: 'Results', icon: IconResults, phase: 'Phase 3', to: '/admin/results' },
+  { label: 'Notices', icon: IconNotices, phase: 'Phase 2', to: '/admin/announcements' },
+  { label: 'School site', icon: IconSite, phase: 'Phase 5', to: '/admin/website' },
 ]
 
 const SETUP_LINKS: Array<{
@@ -40,13 +45,21 @@ const SETUP_LINKS: Array<{
 }> = [
   { label: 'School settings', to: '/admin/settings', icon: IconSettings },
   { label: 'Academic setup', to: '/admin/academics', icon: IconCalendar },
+  { label: 'Billing', to: '/admin/billing', icon: IconShield },
 ]
 
 function pageLabelFor(pathname: string): string {
+  if (pathname.startsWith('/admin/billing')) return 'Billing'
   if (pathname.startsWith('/admin/settings')) return 'School settings'
   if (pathname.startsWith('/admin/academics')) return 'Academic setup'
   if (pathname.startsWith('/admin/students')) return 'Students'
   if (pathname.startsWith('/admin/staff')) return 'Staff'
+  if (pathname.startsWith('/admin/fees')) return 'Fees'
+  if (pathname.startsWith('/admin/announcements')) return 'Announcements'
+  if (pathname.startsWith('/admin/results')) return 'Results'
+  if (pathname.startsWith('/admin/admissions')) return 'Admissions'
+  if (pathname.startsWith('/admin/timetable')) return 'Timetable'
+  if (pathname.startsWith('/admin/website')) return 'School site'
   return 'Overview'
 }
 
@@ -287,14 +300,16 @@ export function AdminLayout() {
             </p>
           </div>
 
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setUserMenuOpen((open) => !open)}
-              aria-expanded={userMenuOpen}
-              aria-haspopup="menu"
-              className="inline-flex items-center gap-sm rounded-full border border-outline-variant bg-surface py-[5px] pl-[5px] pr-md transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-            >
+          <div className="flex items-center gap-sm">
+            <NotificationBell />
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((open) => !open)}
+                aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
+                className="inline-flex items-center gap-sm rounded-full border border-outline-variant bg-surface py-[5px] pl-[5px] pr-md transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
               <span
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-primary font-label text-label-sm text-on-primary"
                 aria-hidden="true"
@@ -345,6 +360,7 @@ export function AdminLayout() {
                 </div>
               </>
             )}
+            </div>
           </div>
         </header>
 

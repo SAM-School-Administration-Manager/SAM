@@ -27,6 +27,7 @@ export const signupSchema = z.object({
     .min(2, 'School name must be at least 2 characters')
     .max(120, 'School name is too long'),
   schoolSlug: schoolSlugSchema.optional(),
+  planCode: z.string().trim().toLowerCase().min(1).max(40).optional(),
 })
 
 export type SignupInput = z.infer<typeof signupSchema>
@@ -74,9 +75,16 @@ export const changePasswordSchema = z
 
 export type ChangePasswordInput = z.infer<typeof changePasswordSchema>
 
-export const forgotPasswordSchema = z.object({
-  email: emailSchema,
-})
+export const forgotPasswordSchema = z
+  .object({
+    email: emailSchema.optional(),
+    identifier: z.string().trim().min(1).max(160).optional(),
+    schoolSlug: z.string().trim().toLowerCase().min(1).max(60).optional(),
+  })
+  .refine((data) => Boolean(data.email || data.identifier), {
+    message: 'Enter your email address or admission number',
+    path: ['identifier'],
+  })
 
 export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>
 

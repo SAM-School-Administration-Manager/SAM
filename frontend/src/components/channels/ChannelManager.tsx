@@ -16,6 +16,21 @@ export const CHANNEL_TYPE_LABELS: Record<ChannelType, string> = {
   WHATSAPP: 'WhatsApp',
 }
 
+type ChannelRelationship = 'SELF' | 'GUARDIAN' | 'WARD'
+
+const RELATIONSHIP_LABELS: Record<ChannelRelationship, string> = {
+  SELF: 'Self',
+  GUARDIAN: 'Guardian',
+  WARD: 'Ward (student)',
+}
+
+function relationshipLabel(value: string): string {
+  if (value in RELATIONSHIP_LABELS) {
+    return RELATIONSHIP_LABELS[value as ChannelRelationship]
+  }
+  return value
+}
+
 const inputClass =
   'h-11 w-full rounded-xl border border-outline-variant bg-surface px-md font-body text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary'
 const primaryButtonClass =
@@ -40,6 +55,7 @@ export function ChannelManager({
 
   const [addType, setAddType] = useState<ChannelType>('EMAIL')
   const [addValue, setAddValue] = useState('')
+  const [addRelationship, setAddRelationship] = useState<ChannelRelationship>('SELF')
   const [addError, setAddError] = useState<string | null>(null)
   const [addFieldErrors, setAddFieldErrors] = useState<Record<string, string>>({})
   const [adding, setAdding] = useState(false)
@@ -49,6 +65,8 @@ export function ChannelManager({
   const [activeChannelId, setActiveChannelId] = useState<string | null>(null)
   const [busyChannelId, setBusyChannelId] = useState<string | null>(null)
   const [verifyError, setVerifyError] = useState<string | null>(null)
+  const [removeError, setRemoveError] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
   const [sendingId, setSendingId] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
 
@@ -132,11 +150,17 @@ export function ChannelManager({
     }
     setAdding(true)
     try {
+      const body: { type: ChannelType; value: string; relationship?: ChannelRelationship } = {
+        type: addType,
+        value,
+      }
+      if (addRelationship !== 'SELF') body.relationship = addRelationship
       const result = await apiFetch<ChannelAddResult>('/channels', {
         method: 'POST',
-        body: { type: addType, value },
+        body,
       })
       setAddValue('')
+      setAddRelationship('SELF')
       await refreshChannels()
       if (result.devOtp) {
         setDevOtps((current) => ({ ...current, [result.channel.id]: result.devOtp! }))
@@ -167,12 +191,41 @@ export function ChannelManager({
     }
   }
 
+  async function handleRemoveChannel(channel: Channel) {
+    setRemoveError(null)
+    setVerifyError(null)
+    setMessage(null)
+    setRemovingId(channel.id)
+    try {
+      await apiFetch(`/channels/${channel.id}`, { method: 'DELETE' })
+      setDevOtps((current) => {
+        const next = { ...current }
+        delete next[channel.id]
+        return next
+      })
+      if (activeChannelId === channel.id) setActiveChannelId(null)
+      setMessage(`${CHANNEL_TYPE_LABELS[channel.type]} channel removed.`)
+      await refreshChannels()
+      await reloadMe()
+      await onVerified?.()
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setRemoveError(error.message)
+      } else {
+        setRemoveError('Could not remove the channel. Try again.')
+      }
+    } finally {
+      setRemovingId(null)
+    }
+  }
+
   const verifiedCount = channels.filter((channel) => channel.verified).length
 
   return (
     <div className="flex flex-col gap-lg">
       {message && <Alert tone="success">{message}</Alert>}
       {verifyError && <Alert>{verifyError}</Alert>}
+      {removeError && <Alert>{removeError}</Alert>}
       {addError && <Alert>{addError}</Alert>}
 
       <section>
@@ -236,6 +289,9 @@ export function ChannelManager({
                         <span className="rounded-full bg-surface-container-high px-sm py-[2px] font-label text-label-sm text-on-surface-variant">
                           {CHANNEL_TYPE_LABELS[channel.type]}
                         </span>
+                        <span className="rounded-full bg-surface-container-high px-sm py-[2px] font-label text-label-sm text-on-surface-variant">
+                          {relationshipLabel(channel.relationship)}
+                        </span>
                         <p className="break-all font-label text-label-md text-on-surface">
                           {channel.value}
                         </p>
@@ -245,6 +301,15 @@ export function ChannelManager({
                           ? 'Verified — ready for announcements and recovery.'
                           : 'Not verified yet. Verify this channel to receive notices.'}
                       </p>
+                      {channel.relationship !== 'SELF' && (
+                        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+                          {channel.relationship === 'GUARDIAN'
+                            ? 'This is a guardian contact channel linked to your account.'
+                            : channel.relationship === 'WARD'
+                              ? 'This channel belongs to a student (ward) in your care.'
+                              : `Linked relationship: ${channel.relationship}.`}
+                        </p>
+                      )}
                     </div>
                     <div className="flex flex-wrap items-center gap-xs">
                       {channel.verified ? (
@@ -276,6 +341,15 @@ export function ChannelManager({
                           )}
                         </>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveChannel(channel)}
+                        disabled={removingId === channel.id}
+                        aria-label={`Remove ${channel.value}`}
+                        className="inline-flex h-10 items-center justify-center rounded-full border border-error/40 bg-surface px-md font-label text-label-md text-error transition-colors duration-150 hover:bg-error/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {removingId === channel.id ? 'Removing…' : 'Remove'}
+                      </button>
                     </div>
                   </div>
 
@@ -333,8 +407,14 @@ export function ChannelManager({
           Add an email address, phone number or WhatsApp number
           {user?.phone ? ` (your profile phone is ${user.phone})` : ''}.
         </p>
+        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+          Use <span className="font-label text-on-surface">Self</span> for your own contact
+          details. Choose <span className="font-label text-on-surface">Guardian</span> or{' '}
+          <span className="font-label text-on-surface">Ward (student)</span> to link a guardian or
+          student contact to your account; the channel still needs verification.
+        </p>
         <form onSubmit={handleAddChannel} noValidate className="mt-md flex flex-col gap-md">
-          <div className="grid grid-cols-1 gap-md sm:grid-cols-[160px_1fr_auto] sm:items-end">
+          <div className="grid grid-cols-1 gap-md sm:grid-cols-[150px_160px_1fr_auto] sm:items-end">
             <label className="flex flex-col gap-xs">
               <span className="font-label text-label-md text-on-surface">Channel type</span>
               <select
@@ -345,6 +425,20 @@ export function ChannelManager({
                 <option value="EMAIL">Email</option>
                 <option value="SMS">SMS (phone)</option>
                 <option value="WHATSAPP">WhatsApp</option>
+              </select>
+            </label>
+            <label className="flex flex-col gap-xs">
+              <span className="font-label text-label-md text-on-surface">Relationship</span>
+              <select
+                value={addRelationship}
+                onChange={(event) =>
+                  setAddRelationship(event.target.value as ChannelRelationship)
+                }
+                className={inputClass}
+              >
+                <option value="SELF">Self</option>
+                <option value="GUARDIAN">Guardian</option>
+                <option value="WARD">Ward (student)</option>
               </select>
             </label>
             <label className="flex flex-col gap-xs">
