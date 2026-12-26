@@ -38,6 +38,23 @@ export const loginSchema = z.object({
 
 export type LoginInput = z.infer<typeof loginSchema>
 
+export const studentLoginSchema = z.object({
+  schoolSlug: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, 'School URL is required')
+    .max(60, 'School URL is too long'),
+  admissionNumber: z
+    .string()
+    .trim()
+    .min(1, 'Admission number is required')
+    .max(60, 'Admission number is too long'),
+  password: z.string().min(1, 'Password is required').max(128),
+})
+
+export type StudentLoginInput = z.infer<typeof studentLoginSchema>
+
 export const refreshSchema = z.object({
   refreshToken: z.string().trim().min(1, 'Refresh token is required'),
 })
@@ -48,6 +65,7 @@ export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Current password is required').max(128),
     newPassword: passwordSchema,
+    refreshToken: z.string().trim().min(1).max(512).optional(),
   })
   .refine((data) => data.newPassword !== data.currentPassword, {
     message: 'New password must be different from your current password',

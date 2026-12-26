@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Logo } from '../components/Brand'
 import {
   IconAdmissions,
+  IconCalendar,
   IconClose,
   IconFees,
   IconMenu,
   IconNotices,
   IconOverview,
+  IconSettings,
   IconSite,
   IconStaff,
   IconUsers,
@@ -19,16 +21,34 @@ type ModuleLink = {
   label: string
   icon: (props: { className?: string }) => React.JSX.Element
   phase: string
+  to?: string
 }
 
 const MODULE_LINKS: ModuleLink[] = [
   { label: 'Admissions', icon: IconAdmissions, phase: 'Phase 6' },
-  { label: 'Students', icon: IconUsers, phase: 'Phase 1' },
-  { label: 'Staff', icon: IconStaff, phase: 'Phase 1' },
+  { label: 'Students', icon: IconUsers, phase: 'Phase 1', to: '/admin/students' },
+  { label: 'Staff', icon: IconStaff, phase: 'Phase 1', to: '/admin/staff' },
   { label: 'Fees', icon: IconFees, phase: 'Phase 4' },
   { label: 'Notices', icon: IconNotices, phase: 'Phase 2' },
   { label: 'School site', icon: IconSite, phase: 'Phase 5' },
 ]
+
+const SETUP_LINKS: Array<{
+  label: string
+  to: string
+  icon: (props: { className?: string }) => React.JSX.Element
+}> = [
+  { label: 'School settings', to: '/admin/settings', icon: IconSettings },
+  { label: 'Academic setup', to: '/admin/academics', icon: IconCalendar },
+]
+
+function pageLabelFor(pathname: string): string {
+  if (pathname.startsWith('/admin/settings')) return 'School settings'
+  if (pathname.startsWith('/admin/academics')) return 'Academic setup'
+  if (pathname.startsWith('/admin/students')) return 'Students'
+  if (pathname.startsWith('/admin/staff')) return 'Staff'
+  return 'Overview'
+}
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -84,10 +104,53 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         </NavLink>
 
         <p className="px-sm pb-xs pt-lg font-label text-label-sm uppercase text-on-surface-variant">
+          Setup
+        </p>
+        {SETUP_LINKS.map((item) => {
+          const Icon = item.icon
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isActive
+                    ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+                    : 'text-on-surface hover:bg-surface-container-low'
+                }`
+              }
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              {item.label}
+            </NavLink>
+          )
+        })}
+
+        <p className="px-sm pb-xs pt-lg font-label text-label-sm uppercase text-on-surface-variant">
           Modules
         </p>
         {MODULE_LINKS.map((item) => {
           const Icon = item.icon
+          if (item.to) {
+            return (
+              <NavLink
+                key={item.label}
+                to={item.to}
+                onClick={onNavigate}
+                className={({ isActive }) =>
+                  `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                    isActive
+                      ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+                      : 'text-on-surface hover:bg-surface-container-low'
+                  }`
+                }
+              >
+                <Icon className="h-[18px] w-[18px]" />
+                {item.label}
+              </NavLink>
+            )
+          }
           return (
             <div
               key={item.label}
@@ -127,6 +190,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
 export function AdminLayout() {
   const navigate = useNavigate()
+  const location = useLocation()
   const { activeSchool, user, logout } = useAuth()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [userMenuOpen, setUserMenuOpen] = useState(false)
@@ -219,7 +283,7 @@ export function AdminLayout() {
               <span aria-hidden="true" className="text-outline">
                 /
               </span>
-              <span className="text-on-surface-variant">Overview</span>
+              <span className="text-on-surface-variant">{pageLabelFor(location.pathname)}</span>
             </p>
           </div>
 

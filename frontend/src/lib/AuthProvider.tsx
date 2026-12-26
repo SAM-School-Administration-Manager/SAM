@@ -3,13 +3,23 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { apiFetch, setSessionExpiredHandler } from './api'
 import { AuthContext, type AuthContextValue, type AuthStatus } from './auth-context'
 import { clearTokens, getRefreshToken, setTokens } from './tokenStore'
-import type { AuthUser, MePayload, SchoolSummary, SessionPayload, SignupInput } from './types'
+import type {
+  AuthUser,
+  InviteAcceptResult,
+  MePayload,
+  OnboardingState,
+  SchoolSummary,
+  SessionPayload,
+  SignupInput,
+  StudentLoginInput,
+} from './types'
 
 type AuthState = {
   status: AuthStatus
   user: AuthUser | null
   schools: SchoolSummary[]
   activeSchool: SchoolSummary | null
+  onboarding: OnboardingState | null
 }
 
 const UNAUTHENTICATED: AuthState = {
@@ -17,13 +27,20 @@ const UNAUTHENTICATED: AuthState = {
   user: null,
   schools: [],
   activeSchool: null,
+  onboarding: null,
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient()
   const [state, setState] = useState<AuthState>(() =>
     getRefreshToken()
-      ? { status: 'loading', user: null, schools: [], activeSchool: null }
+      ? {
+          status: 'loading',
+          user: null,
+          schools: [],
+          activeSchool: null,
+          onboarding: null,
+        }
       : UNAUTHENTICATED,
   )
 
@@ -34,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: payload.user,
       schools: payload.schools,
       activeSchool: payload.activeSchool,
+      onboarding: payload.onboarding,
     })
   }, [])
 
@@ -60,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           user: data.user,
           schools: data.schools,
           activeSchool: data.activeSchool,
+          onboarding: data.onboarding,
         })
       })
       .catch(() => {
@@ -80,6 +99,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: input,
         auth: false,
       })
+      applySession(payload)
+      return payload
+    },
+    [applySession],
+  )
+
+  const studentLogin = useCallback(
+    async (input: StudentLoginInput) => {
+      const payload = await apiFetch<SessionPayload>('/auth/student-login', {
+        method: 'POST',
+        body: input,
+        auth: false,
+      })
+      applySession(payload)
+      return payload
+    },
+    [applySession],
+  )
+
+  const acceptInvite = useCallback(
+    async (token: string, input: { name: string; password: string }) => {
+      const payload = await apiFetch<InviteAcceptResult>(
+        `/invites/${encodeURIComponent(token)}/accept`,
+        {
+          method: 'POST',
+          body: input,
+          auth: false,
+        },
+      )
       applySession(payload)
       return payload
     },
@@ -121,32 +169,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: data.user,
       schools: data.schools,
       activeSchool: data.activeSchool,
+      onboarding: data.onboarding,
     })
   }, [])
 
   const changePassword = useCallback(
     async (input: { currentPassword: string; newPassword: string }) => {
+      const refreshToken = getRefreshToken()
       await apiFetch('/auth/change-password', {
         method: 'POST',
-        body: input,
+        body: {
+          currentPassword: input.currentPassword,
+          newPassword: input.newPassword,
+          ...(refreshToken ? { refreshToken } : {}),
+        },
       })
-      const email = state.user?.email
-      if (email) {
-        try {
-          const payload = await apiFetch<SessionPayload>('/auth/login', {
-            method: 'POST',
-            body: { email, password: input.newPassword },
-            auth: false,
-          })
-          applySession(payload)
-          return
-        } catch {
-          // Fall through to refreshing the current profile.
-        }
-      }
       await reloadMe()
     },
-    [applySession, reloadMe, state.user],
+    [reloadMe],
   )
 
   const value = useMemo<AuthContextValue>(
@@ -155,13 +195,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: state.user,
       schools: state.schools,
       activeSchool: state.activeSchool,
+      onboarding: state.onboarding,
       login,
+      studentLogin,
+      acceptInvite,
       signup,
       logout,
       reloadMe,
       changePassword,
     }),
-    [state, login, signup, logout, reloadMe, changePassword],
+    [
+      state,
+      login,
+      studentLogin,
+      acceptInvite,
+      signup,
+      logout,
+      reloadMe,
+      changePassword,
+    ],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

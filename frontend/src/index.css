@@ -160,3 +160,38 @@
     display: none !important;
   }
 }
+
+@media print {
+  body {
+    background-color: #ffffff;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #credential-slips,
+  #credential-slips * {
+    visibility: visible;
+  }
+
+  #credential-slips {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    display: block !important;
+  }
+
+  #credential-slips .credential-slip {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    margin-bottom: 16px;
+    box-shadow: none;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+}

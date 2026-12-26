@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildSuggestedSlug,
+  currentSchoolSlug,
   isValidSlug,
   normalizeSlug,
   sanitizeSlugInput,
@@ -40,5 +41,15 @@ describe('slug helpers', () => {
 
   it('builds school hostnames', () => {
     expect(schoolHostname('oakridge')).toBe('oakridge.localhost')
+  })
+
+  it('detects the school slug from a school subdomain', () => {
+    expect(currentSchoolSlug('oakridge.localhost')).toBe('oakridge')
+    expect(currentSchoolSlug('Oakridge.LOCALHOST')).toBe('oakridge')
+    expect(currentSchoolSlug('localhost')).toBeNull()
+    expect(currentSchoolSlug('www.localhost')).toBeNull()
+    expect(currentSchoolSlug('admin.localhost')).toBeNull()
+    expect(currentSchoolSlug('app.localhost')).toBeNull()
+    expect(currentSchoolSlug('example.com')).toBeNull()
   })
 })

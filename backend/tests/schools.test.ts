@@ -47,7 +47,14 @@ describe('school endpoints and tenant isolation', () => {
       slug: 'oak-ridge-school',
       status: 'ACTIVE',
       settings: { contactEmail: 'admin@example.com' },
-      modules: {},
+      modules: {
+        results: true,
+        fees: true,
+        announcements: true,
+        admissions: true,
+        timetable: true,
+        website: true,
+      },
     })
   })
 
@@ -116,6 +123,101 @@ describe('school endpoints and tenant isolation', () => {
     expect(audit?.metadata).toMatchObject({
       fields: expect.arrayContaining(['name', 'settings.motto', 'settings.contactPhone']),
     })
+  })
+
+  it('updates branding, MGT emails and module toggles and audits them', async () => {
+    const session = await createSession()
+
+    const res = await request(app)
+      .patch(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .send({
+        settings: {
+          logoUrl: 'https://cdn.example.com/logo.png',
+          primaryColor: '#0F766E',
+          secondaryColor: '#F59E0B',
+          mgtEmails: ['Owner@Example.com', 'principal@example.com'],
+        },
+        modules: { fees: false, website: false },
+      })
+
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({
+      settings: {
+        contactEmail: 'admin@example.com',
+        logoUrl: 'https://cdn.example.com/logo.png',
+        primaryColor: '#0F766E',
+        secondaryColor: '#F59E0B',
+        mgtEmails: ['owner@example.com', 'principal@example.com'],
+      },
+      modules: {
+        results: true,
+        fees: false,
+        announcements: true,
+        admissions: true,
+        timetable: true,
+        website: false,
+      },
+    })
+
+    const audit = await testPrisma.auditLog.findFirst({
+      where: { action: 'school.updated' },
+      orderBy: { createdAt: 'desc' },
+    })
+    expect(audit?.metadata).toMatchObject({
+      fields: expect.arrayContaining([
+        'settings.logoUrl',
+        'settings.mgtEmails',
+        'modules.fees',
+        'modules.website',
+      ]),
+    })
+
+    const read = await request(app)
+      .get(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+    expect(read.body.modules).toEqual({
+      results: true,
+      fees: false,
+      announcements: true,
+      admissions: true,
+      timetable: true,
+      website: false,
+    })
+  })
+
+  it('rejects invalid branding, MGT emails and module toggles', async () => {
+    const session = await createSession()
+
+    const badLogo = await request(app)
+      .patch(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .send({ settings: { logoUrl: 'javascript:alert(1)' } })
+    expect(badLogo.status).toBe(400)
+    expect(badLogo.body.error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'settings.logoUrl' })]),
+    )
+
+    const badColor = await request(app)
+      .patch(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .send({ settings: { primaryColor: 'teal' } })
+    expect(badColor.status).toBe(400)
+    expect(badColor.body.error.details).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'settings.primaryColor' })]),
+    )
+
+    const badMgt = await request(app)
+      .patch(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .send({ settings: { mgtEmails: ['not-an-email'] } })
+    expect(badMgt.status).toBe(400)
+
+    const badModule = await request(app)
+      .patch(`/api/schools/${session.activeSchool.id}`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+      .send({ modules: { fees: 'no' } })
+    expect(badModule.status).toBe(400)
   })
 
   it('rejects empty or invalid updates', async () => {

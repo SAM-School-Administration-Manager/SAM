@@ -3,7 +3,7 @@ import { testPrisma } from './db.js'
 
 beforeEach(async () => {
   await testPrisma.$executeRawUnsafe(
-    'TRUNCATE TABLE "AuditLog", "PasswordResetToken", "RefreshToken", "Invite", "Membership", "Domain", "User", "School" RESTART IDENTITY CASCADE',
+    'TRUNCATE TABLE "AuditLog", "ImportJob", "ChannelLink", "AnnouncementChannel", "StudentProfile", "StaffProfile", "PasswordResetToken", "RefreshToken", "Invite", "Membership", "Domain", "User", "School", "TeachingAssignment", "ClassSubject", "Term", "ClassArm", "Subject", "AcademicSession" RESTART IDENTITY CASCADE',
   )
 })
 

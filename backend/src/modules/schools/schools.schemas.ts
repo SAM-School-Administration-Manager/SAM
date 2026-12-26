@@ -7,6 +7,49 @@ export const slugAvailabilityQuerySchema = z.object({
 export type SlugAvailabilityQuery = z.infer<typeof slugAvailabilityQuerySchema>
 
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email())
+const emailOrEmptySchema = z.union([z.literal(''), emailSchema])
+
+const urlOrEmptySchema = z
+  .string()
+  .trim()
+  .max(500, 'URL is too long')
+  .refine((value) => {
+    if (value === '') return true
+    try {
+      const url = new URL(value)
+      return url.protocol === 'http:' || url.protocol === 'https:'
+    } catch {
+      return false
+    }
+  }, 'Enter a valid http(s) URL')
+
+const colorSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === '' || /^#[0-9a-fA-F]{6}$/.test(value),
+    'Use a 6-digit hex colour like #0F766E',
+  )
+
+export const MODULE_KEYS = [
+  'results',
+  'fees',
+  'announcements',
+  'admissions',
+  'timetable',
+  'website',
+] as const
+
+export const moduleTogglesSchema = z
+  .object({
+    results: z.boolean().optional(),
+    fees: z.boolean().optional(),
+    announcements: z.boolean().optional(),
+    admissions: z.boolean().optional(),
+    timetable: z.boolean().optional(),
+    website: z.boolean().optional(),
+  })
+  .partial()
 
 export const updateSchoolSchema = z
   .object({
@@ -18,17 +61,25 @@ export const updateSchoolSchema = z
       .optional(),
     settings: z
       .object({
-        contactEmail: emailSchema.optional(),
+        contactEmail: emailOrEmptySchema.optional(),
         contactPhone: z.string().trim().max(30, 'Phone number is too long').optional(),
         address: z.string().trim().max(200, 'Address is too long').optional(),
         motto: z.string().trim().max(160, 'Motto is too long').optional(),
+        logoUrl: urlOrEmptySchema.optional(),
+        primaryColor: colorSchema.optional(),
+        secondaryColor: colorSchema.optional(),
+        mgtEmails: z.array(emailSchema).max(10, 'Add at most 10 MGT emails').optional(),
       })
       .partial()
       .optional(),
+    modules: moduleTogglesSchema.optional(),
   })
-  .refine((data) => data.name !== undefined || data.settings !== undefined, {
-    message: 'Provide a name or settings to update',
-    path: ['name'],
-  })
+  .refine(
+    (data) => data.name !== undefined || data.settings !== undefined || data.modules !== undefined,
+    {
+      message: 'Provide a name, settings or modules to update',
+      path: ['name'],
+    },
+  )
 
 export type UpdateSchoolInput = z.infer<typeof updateSchoolSchema>

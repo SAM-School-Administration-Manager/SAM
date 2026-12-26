@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth } from '../../middleware/auth.js'
+import { requireAuthAllowIncomplete } from '../../middleware/auth.js'
 import { validateBody } from '../../middleware/validate.js'
 import {
   changePasswordSchema,
@@ -8,6 +8,7 @@ import {
   refreshSchema,
   resetPasswordSchema,
   signupSchema,
+  studentLoginSchema,
 } from './auth.schemas.js'
 import * as authService from './auth.service.js'
 
@@ -23,25 +24,35 @@ authRouter.post('/login', validateBody(loginSchema), async (req, res) => {
   res.status(200).json(result)
 })
 
+authRouter.post('/student-login', validateBody(studentLoginSchema), async (req, res) => {
+  const result = await authService.studentLogin(req.body)
+  res.status(200).json(result)
+})
+
 authRouter.post('/refresh', validateBody(refreshSchema), async (req, res) => {
   const result = await authService.refresh(req.body.refreshToken)
   res.status(200).json(result)
 })
 
-authRouter.post('/logout', requireAuth, validateBody(refreshSchema), async (req, res) => {
+authRouter.post('/logout', requireAuthAllowIncomplete, validateBody(refreshSchema), async (req, res) => {
   await authService.logout(req.authUser!.id, req.body.refreshToken)
   res.status(204).send()
 })
 
-authRouter.get('/me', requireAuth, async (req, res) => {
+authRouter.get('/me', requireAuthAllowIncomplete, async (req, res) => {
   const result = await authService.me(req.authUser!.id)
   res.status(200).json(result)
 })
 
-authRouter.post('/change-password', requireAuth, validateBody(changePasswordSchema), async (req, res) => {
-  const result = await authService.changePassword(req.authUser!.id, req.body)
-  res.status(200).json(result)
-})
+authRouter.post(
+  '/change-password',
+  requireAuthAllowIncomplete,
+  validateBody(changePasswordSchema),
+  async (req, res) => {
+    const result = await authService.changePassword(req.authUser!.id, req.body)
+    res.status(200).json(result)
+  },
+)
 
 authRouter.post('/forgot-password', validateBody(forgotPasswordSchema), async (req, res) => {
   const result = await authService.forgotPassword(req.body.email)

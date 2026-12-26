@@ -48,10 +48,20 @@ model School {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  domains     Domain[]
-  memberships Membership[]
-  invites     Invite[]
-  auditLogs   AuditLog[]
+  domains             Domain[]
+  memberships         Membership[]
+  invites             Invite[]
+  auditLogs           AuditLog[]
+  academicSessions    AcademicSession[]
+  terms               Term[]
+  classArms           ClassArm[]
+  subjects            Subject[]
+  classSubjects       ClassSubject[]
+  teachingAssignments TeachingAssignment[]
+  studentProfiles     StudentProfile[]
+  staffProfiles       StaffProfile[]
+  announcementChannels AnnouncementChannel[]
+  importJobs          ImportJob[]
 }
 
 model Domain {
@@ -71,6 +81,7 @@ model Domain {
 model User {
   id                 String        @id @default(cuid())
   email              String?       @unique
+  username           String?
   phone              String?
   name               String
   passwordHash       String
@@ -84,6 +95,11 @@ model User {
   passwordResetTokens PasswordResetToken[]
   invitesSent         Invite[]               @relation("InviteInviter")
   auditLogs           AuditLog[]             @relation("AuditActor")
+  teachingAssignments TeachingAssignment[]
+  studentProfile      StudentProfile?
+  staffProfile        StaffProfile?
+  channelLinks        ChannelLink[]
+  importJobs          ImportJob[]            @relation("ImportJobCreator")
 }
 
 model Membership {
@@ -124,6 +140,8 @@ model Invite {
   invitedById String?
   expiresAt   DateTime
   acceptedAt  DateTime?
+  revokedAt   DateTime?
+  resendCount Int            @default(0)
   createdAt   DateTime       @default(now())
 
   school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -160,4 +178,220 @@ model AuditLog {
 
   @@index([schoolId, createdAt])
   @@index([actorUserId])
+}
+
+model AcademicSession {
+  id        String   @id @default(cuid())
+  schoolId  String
+  name      String
+  startsAt  DateTime?
+  endsAt    DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  terms  Term[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model Term {
+  id        String   @id @default(cuid())
+  schoolId  String
+  sessionId String
+  name      String
+  startsAt  DateTime?
+  endsAt    DateTime?
+  isCurrent Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school  School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, name])
+  @@index([schoolId])
+  @@index([schoolId, isCurrent])
+}
+
+model ClassArm {
+  id        String   @id @default(cuid())
+  schoolId  String
+  level     String
+  arm       String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school              School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classSubjects       ClassSubject[]
+  teachingAssignments TeachingAssignment[]
+  studentProfiles     StudentProfile[]
+
+  @@unique([schoolId, level, arm])
+  @@index([schoolId])
+}
+
+model Subject {
+  id        String   @id @default(cuid())
+  schoolId  String
+  name      String
+  code      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school              School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classSubjects       ClassSubject[]
+  teachingAssignments TeachingAssignment[]
+
+  @@unique([schoolId, name])
+  @@index([schoolId])
+}
+
+model ClassSubject {
+  id         String   @id @default(cuid())
+  schoolId   String
+  classArmId String
+  subjectId  String
+  createdAt  DateTime @default(now())
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classArm ClassArm @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  subject  Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([classArmId, subjectId])
+  @@index([schoolId])
+  @@index([subjectId])
+}
+
+model TeachingAssignment {
+  id          String   @id @default(cuid())
+  schoolId    String
+  staffUserId String
+  classArmId  String
+  subjectId   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  school    School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  staffUser User     @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  classArm  ClassArm @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  subject   Subject  @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([staffUserId, classArmId, subjectId])
+  @@index([schoolId])
+  @@index([classArmId])
+  @@index([subjectId])
+}
+
+enum StudentStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum ChannelType {
+  EMAIL
+  SMS
+  WHATSAPP
+}
+
+enum ImportJobStatus {
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+model StudentProfile {
+  id                    String        @id @default(cuid())
+  schoolId              String
+  userId                String        @unique
+  importJobId           String?
+  admissionNo           String
+  classArmId            String?
+  phone                 String?
+  gender                String?
+  dateOfBirth           DateTime?
+  guardianName          String?
+  guardianPhone         String?
+  status                StudentStatus @default(ACTIVE)
+  initialPasswordFields Json          @default("[]")
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  school    School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  classArm  ClassArm?  @relation(fields: [classArmId], references: [id], onDelete: SetNull)
+  importJob ImportJob? @relation(fields: [importJobId], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, admissionNo])
+  @@index([schoolId, classArmId])
+  @@index([schoolId, status])
+  @@index([importJobId])
+}
+
+model StaffProfile {
+  id        String   @id @default(cuid())
+  schoolId  String
+  userId    String   @unique
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId])
+}
+
+model AnnouncementChannel {
+  id                      String      @id @default(cuid())
+  schoolId                String
+  type                    ChannelType
+  value                   String
+  verifiedAt              DateTime?
+  verificationOtpHash     String?
+  verificationExpiresAt   DateTime?
+  verificationAttempts    Int         @default(0)
+  createdAt               DateTime    @default(now())
+  updatedAt               DateTime    @updatedAt
+
+  school School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  links  ChannelLink[]
+
+  @@unique([schoolId, type, value])
+  @@index([schoolId])
+}
+
+model ChannelLink {
+  id           String    @id @default(cuid())
+  channelId    String
+  userId       String
+  relationship String    @default("SELF")
+  verifiedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  channel AnnouncementChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user    User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([channelId, userId])
+  @@index([channelId])
+  @@index([userId])
+}
+
+model ImportJob {
+  id          String          @id @default(cuid())
+  schoolId    String
+  createdById String?
+  type        String          @default("STUDENTS")
+  fileName    String?
+  status      ImportJobStatus @default(PENDING)
+  report      Json?
+  createdAt   DateTime        @default(now())
+  completedAt DateTime?
+
+  school          School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  createdBy       User?            @relation("ImportJobCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  studentProfiles StudentProfile[]
+
+  @@index([schoolId, createdAt])
 }

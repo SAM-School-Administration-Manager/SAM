@@ -1,6 +1,7 @@
 import { Prisma, type MembershipRole, type MembershipStatus, type SchoolStatus } from '@prisma/client'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
+import { getOnboardingState } from '../../lib/onboarding.js'
 import { hashPassword, verifyPassword } from '../../lib/password.js'
 import { prisma } from '../../lib/prisma.js'
 import { checkSlugAvailability, generateAvailableSlug } from '../../lib/slug.js'
@@ -9,6 +10,7 @@ import type {
   ChangePasswordInput,
   LoginInput,
   SignupInput,
+  StudentLoginInput,
 } from './auth.schemas.js'
 
 const sessionUserSelect = {
@@ -95,7 +97,7 @@ export async function signup(input: SignupInput) {
   const passwordHash = await hashPassword(input.password)
 
   try {
-    return await prisma.$transaction(async (tx) => {
+    const session = await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: { name: input.name, email: input.email, passwordHash },
         select: sessionUserSelect,
@@ -132,6 +134,10 @@ export async function signup(input: SignupInput) {
 
       return { user: toPublicUser(user), schools, activeSchool, ...tokens }
     })
+    return {
+      ...session,
+      onboarding: await getOnboardingState(session.user.id, session.user.mustChangePassword),
+    }
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       const target = Array.isArray(error.meta?.target)
@@ -160,7 +166,7 @@ export async function login(input: LoginInput) {
     throw new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect email or password')
   }
 
-  return prisma.$transaction(async (tx) => {
+  const session = await prisma.$transaction(async (tx) => {
     const tokens = await storeRefreshToken(tx, user.id)
     const memberships = await tx.membership.findMany({
       where: { userId: user.id },
@@ -170,6 +176,69 @@ export async function login(input: LoginInput) {
     const { schools, activeSchool } = serializeSchools(memberships)
     return { user: toPublicUser(user), schools, activeSchool, ...tokens }
   })
+  return {
+    ...session,
+    onboarding: await getOnboardingState(user.id, user.mustChangePassword),
+  }
+}
+
+export async function studentLogin(input: StudentLoginInput) {
+  const invalid = () =>
+    new AppError(401, 'INVALID_CREDENTIALS', 'Incorrect admission number or password')
+
+  const school = await prisma.school.findUnique({
+    where: { slug: input.schoolSlug },
+    select: { id: true, status: true },
+  })
+  if (!school || school.status !== 'ACTIVE') {
+    throw invalid()
+  }
+
+  const profile = await prisma.studentProfile.findFirst({
+    where: {
+      schoolId: school.id,
+      admissionNo: { equals: input.admissionNumber, mode: 'insensitive' },
+    },
+    include: { user: true },
+  })
+  if (!profile || profile.status !== 'ACTIVE') {
+    throw invalid()
+  }
+
+  const membership = await prisma.membership.findUnique({
+    where: { userId_schoolId: { userId: profile.userId, schoolId: school.id } },
+    select: { status: true, role: true },
+  })
+  if (!membership || membership.status !== 'ACTIVE' || membership.role !== 'STUDENT') {
+    throw invalid()
+  }
+
+  const valid = await verifyPassword(profile.user.passwordHash, input.password)
+  if (!valid) {
+    throw invalid()
+  }
+
+  const session = await prisma.$transaction(async (tx) => {
+    const tokens = await storeRefreshToken(tx, profile.userId)
+    const memberships = await tx.membership.findMany({
+      where: { userId: profile.userId },
+      include: membershipInclude,
+      orderBy: { createdAt: 'asc' },
+    })
+    // Ensure the school the student signed in through is the active school.
+    memberships.sort((a, b) => {
+      if (a.school.id === school.id) return -1
+      if (b.school.id === school.id) return 1
+      return 0
+    })
+    const { schools, activeSchool } = serializeSchools(memberships)
+    return { user: toPublicUser(profile.user), schools, activeSchool, ...tokens }
+  })
+
+  return {
+    ...session,
+    onboarding: await getOnboardingState(profile.userId, profile.user.mustChangePassword),
+  }
 }
 
 export async function refresh(refreshToken: string) {
@@ -217,7 +286,12 @@ export async function me(userId: string) {
 
   const { memberships, ...publicUser } = user
   const { schools, activeSchool } = serializeSchools(memberships)
-  return { user: toPublicUser(publicUser), schools, activeSchool }
+  return {
+    user: toPublicUser(publicUser),
+    schools,
+    activeSchool,
+    onboarding: await getOnboardingState(userId, user.mustChangePassword),
+  }
 }
 
 export async function changePassword(userId: string, input: ChangePasswordInput) {
@@ -243,8 +317,13 @@ export async function changePassword(userId: string, input: ChangePasswordInput)
       where: { id: userId },
       data: { passwordHash, mustChangePassword: false },
     })
+    const currentTokenHash = input.refreshToken ? hashToken(input.refreshToken) : undefined
     await tx.refreshToken.updateMany({
-      where: { userId, revokedAt: null },
+      where: {
+        userId,
+        revokedAt: null,
+        ...(currentTokenHash ? { tokenHash: { not: currentTokenHash } } : {}),
+      },
       data: { revokedAt: new Date() },
     })
     await recordAudit(tx, {

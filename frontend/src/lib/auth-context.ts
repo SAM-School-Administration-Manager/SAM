@@ -1,5 +1,14 @@
 import { createContext } from 'react'
-import type { AuthUser, LoginInput, SchoolSummary, SessionPayload, SignupInput } from './types'
+import type {
+  AuthUser,
+  InviteAcceptResult,
+  LoginInput,
+  OnboardingState,
+  SchoolSummary,
+  SessionPayload,
+  SignupInput,
+  StudentLoginInput,
+} from './types'
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated'
 
@@ -8,7 +17,13 @@ export type AuthContextValue = {
   user: AuthUser | null
   schools: SchoolSummary[]
   activeSchool: SchoolSummary | null
+  onboarding: OnboardingState | null
   login: (input: LoginInput) => Promise<SessionPayload>
+  studentLogin: (input: StudentLoginInput) => Promise<SessionPayload>
+  acceptInvite: (
+    token: string,
+    input: { name: string; password: string },
+  ) => Promise<InviteAcceptResult>
   signup: (input: SignupInput) => Promise<SessionPayload>
   logout: () => Promise<void>
   reloadMe: () => Promise<void>

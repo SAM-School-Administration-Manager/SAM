@@ -39,6 +39,13 @@ const user = {
   mustChangePassword: false,
 }
 
+const onboardingComplete = {
+  required: false,
+  mustChangePassword: false,
+  requiresChannel: false,
+  hasVerifiedChannel: true,
+}
+
 const schoolSummary = {
   id: 'school-1',
   name: 'Bright Stars Academy',
@@ -50,6 +57,7 @@ const mePayload = {
   user,
   schools: [schoolSummary],
   activeSchool: schoolSummary,
+  onboarding: onboardingComplete,
 }
 
 const schoolDetail = {
@@ -58,7 +66,14 @@ const schoolDetail = {
   slug: 'bright-stars-academy',
   status: 'ACTIVE',
   settings: { contactEmail: 'ada@example.com' },
-  modules: {},
+  modules: {
+    results: true,
+    fees: true,
+    announcements: true,
+    admissions: true,
+    timetable: true,
+    website: true,
+  },
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z',
 }
@@ -151,6 +166,134 @@ describe('frontend routes and guards', () => {
     expect(window.localStorage.getItem('sam.refreshToken')).toBeNull()
   })
 
+  it('loads school settings and saves profile, modules and brand colours', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const requests: Array<{ method: string; url: string; body?: string }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        requests.push({ method, url, body: init?.body as string | undefined })
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) return jsonResponse(mePayload)
+        if (url.endsWith('/schools/school-1') && method === 'GET') {
+          return jsonResponse(schoolDetail)
+        }
+        if (url.endsWith('/schools/school-1') && method === 'PATCH') {
+          const body = JSON.parse(String(init?.body)) as {
+            settings: Record<string, unknown>
+            modules: Record<string, boolean>
+          }
+          return jsonResponse({
+            ...schoolDetail,
+            settings: { ...schoolDetail.settings, ...body.settings },
+            modules: body.modules,
+          })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/admin/settings')
+
+    expect(await screen.findByRole('heading', { name: /school settings/i })).toBeInTheDocument()
+    const motto = await screen.findByLabelText('Motto')
+    await browser.type(motto, 'Knowledge and Service')
+    await browser.type(screen.getByLabelText('MGT emails'), 'owner@example.com')
+    await browser.click(screen.getByLabelText(/Fees & payments/i))
+    await browser.click(screen.getByRole('button', { name: /save settings/i }))
+
+    expect(await screen.findByText('School settings saved.')).toBeInTheDocument()
+    const patch = requests.find((request) => request.method === 'PATCH')
+    expect(patch?.body).toBeDefined()
+    const payload = JSON.parse(patch!.body!) as {
+      settings: Record<string, unknown>
+      modules: Record<string, boolean>
+    }
+    expect(payload.settings).toMatchObject({
+      motto: 'Knowledge and Service',
+      mgtEmails: ['owner@example.com'],
+      contactEmail: 'ada@example.com',
+    })
+    expect(payload.modules).toMatchObject({ fees: false, results: true })
+  })
+
+  it('creates an academic session from the academic setup page', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    let created = false
+    const requests: Array<{ method: string; url: string; body?: string }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        requests.push({ method, url, body: init?.body as string | undefined })
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) return jsonResponse(mePayload)
+        if (url.endsWith('/academic/sessions') && method === 'GET') {
+          return jsonResponse({
+            sessions: created
+              ? [
+                  {
+                    id: 'session-1',
+                    schoolId: 'school-1',
+                    name: '2025/2026',
+                    startsAt: '2025-09-01T00:00:00.000Z',
+                    endsAt: '2026-07-31T00:00:00.000Z',
+                    terms: [],
+                  },
+                ]
+              : [],
+          })
+        }
+        if (url.endsWith('/academic/sessions') && method === 'POST') {
+          created = true
+          return jsonResponse(
+            {
+              id: 'session-1',
+              schoolId: 'school-1',
+              name: '2025/2026',
+              startsAt: '2025-09-01T00:00:00.000Z',
+              endsAt: '2026-07-31T00:00:00.000Z',
+              terms: [],
+            },
+            201,
+          )
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/admin/academics')
+
+    expect(
+      await screen.findByRole('heading', { name: /academic setup/i }),
+    ).toBeInTheDocument()
+    await screen.findByText(/no sessions yet/i)
+
+    await browser.type(screen.getByLabelText('Session name'), '2025/2026')
+    await browser.type(screen.getAllByLabelText('Starts')[0]!, '2025-09-01')
+    await browser.type(screen.getAllByLabelText('Ends')[0]!, '2026-07-31')
+    await browser.click(screen.getByRole('button', { name: /add session/i }))
+
+    expect(await screen.findByRole('heading', { name: '2025/2026' })).toBeInTheDocument()
+    const post = requests.find(
+      (request) => request.method === 'POST' && request.url.endsWith('/academic/sessions'),
+    )
+    expect(JSON.parse(post!.body!)).toEqual({
+      name: '2025/2026',
+      startsAt: '2025-09-01',
+      endsAt: '2026-07-31',
+    })
+  })
+
   it('redirects users who must change password to the onboarding gate', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     const requests: string[] = []
@@ -163,7 +306,11 @@ describe('frontend routes and guards', () => {
           return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
         }
         if (url.endsWith('/auth/me')) {
-          return jsonResponse({ ...mePayload, user: { ...user, mustChangePassword: true } })
+          return jsonResponse({
+            ...mePayload,
+            user: { ...user, mustChangePassword: true },
+            onboarding: { ...onboardingComplete, required: true, mustChangePassword: true },
+          })
         }
         throw new Error(`Unexpected request: ${url}`)
       }),
@@ -176,5 +323,544 @@ describe('frontend routes and guards', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('Choose a new password')).toBeInTheDocument()
     expect(requests.some((url) => url.includes('/schools/'))).toBe(false)
+  })
+
+  it('walks a student through forced password change and channel verification', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    let mustChangePassword = true
+    let channelVerified = false
+    const channels: Array<Record<string, unknown>> = []
+    const requests: Array<{ method: string; url: string; body?: unknown }> = []
+
+    const studentUser = {
+      id: 'student-user-1',
+      email: null,
+      phone: '08012345678',
+      name: 'Ada Student',
+      platformRole: null,
+      mustChangePassword: true,
+    }
+    const studentSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+      role: 'STUDENT',
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        const rawBody = init?.body
+        const body = typeof rawBody === 'string' ? (JSON.parse(rawBody) as unknown) : rawBody
+        requests.push({ method, url, body })
+
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) {
+          return jsonResponse({
+            user: { ...studentUser, mustChangePassword },
+            schools: [studentSchool],
+            activeSchool: studentSchool,
+            onboarding: {
+              required: mustChangePassword || !channelVerified,
+              mustChangePassword,
+              requiresChannel: true,
+              hasVerifiedChannel: channelVerified,
+            },
+          })
+        }
+        if (url.endsWith('/auth/change-password') && method === 'POST') {
+          mustChangePassword = false
+          return jsonResponse({ message: 'Password updated' })
+        }
+        if (url.endsWith('/channels') && method === 'GET') {
+          return jsonResponse({ channels })
+        }
+        if (url.endsWith('/channels') && method === 'POST') {
+          const channel = {
+            id: 'channel-1',
+            type: 'SMS',
+            value: '08012345678',
+            relationship: 'SELF',
+            verified: false,
+            verifiedAt: null,
+            createdAt: '2026-12-19T00:00:00.000Z',
+          }
+          channels.push(channel)
+          return jsonResponse({ channel, otpSent: true, devOtp: '123456' }, 201)
+        }
+        if (url.endsWith('/channels/channel-1/verify') && method === 'POST') {
+          channelVerified = true
+          channels[0] = {
+            ...channels[0],
+            verified: true,
+            verifiedAt: '2026-12-19T00:05:00.000Z',
+          }
+          return jsonResponse({ channel: channels[0] })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/student/onboarding/password')
+
+    expect(
+      await screen.findByRole('heading', { name: /choose your own password/i }),
+    ).toBeInTheDocument()
+
+    await browser.type(screen.getByLabelText('Initial password'), 'ADM001AdaObi')
+    await browser.type(screen.getByLabelText('New password'), 'new-password-1')
+    await browser.type(screen.getByLabelText('Confirm new password'), 'new-password-1')
+    await browser.click(screen.getByRole('button', { name: /update password & continue/i }))
+
+    expect(
+      await screen.findByRole('heading', { name: /verify an announcement channel/i }),
+    ).toBeInTheDocument()
+
+    const changeCall = requests.find((request) => request.url.endsWith('/auth/change-password'))
+    expect(changeCall?.body).toEqual({
+      currentPassword: 'ADM001AdaObi',
+      newPassword: 'new-password-1',
+      refreshToken: 'refresh-2',
+    })
+
+    await screen.findByText(/no channels linked yet/i)
+    await browser.selectOptions(screen.getByLabelText('Channel type'), 'SMS')
+    await browser.type(screen.getByLabelText('Phone number'), '08012345678')
+    await browser.click(screen.getByRole('button', { name: 'Add channel' }))
+
+    await screen.findByText(/not verified yet/i)
+    expect(screen.getByText('123456')).toBeInTheDocument()
+    await browser.type(screen.getByPlaceholderText('123456'), '123456')
+    await browser.click(screen.getByRole('button', { name: 'Verify channel' }))
+
+    expect(await screen.findByRole('heading', { name: /welcome, ada/i })).toBeInTheDocument()
+
+    const addCall = requests.find(
+      (request) => request.method === 'POST' && request.url.endsWith('/channels'),
+    )
+    expect(addCall?.body).toEqual({ type: 'SMS', value: '08012345678' })
+    const verifyCall = requests.find((request) =>
+      request.url.endsWith('/channels/channel-1/verify'),
+    )
+    expect(verifyCall?.body).toEqual({ otp: '123456' })
+  })
+
+  it('accepts a staff invitation and enters the staff portal', async () => {
+    const requests: Array<{ method: string; url: string; body?: unknown }> = []
+    const inviteSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+    }
+    const staffSchool = { ...inviteSchool, role: 'STAFF' }
+    const staffUser = {
+      id: 'staff-user-1',
+      email: 'grace@example.com',
+      phone: null,
+      name: 'Grace Teacher',
+      platformRole: null,
+      mustChangePassword: false,
+    }
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        const rawBody = init?.body
+        const body = typeof rawBody === 'string' ? (JSON.parse(rawBody) as unknown) : rawBody
+        requests.push({ method, url, body })
+
+        if (url.endsWith('/invites/invite-token') && method === 'GET') {
+          return jsonResponse({
+            invite: {
+              email: 'grace@example.com',
+              role: 'STAFF',
+              expiresAt: '2026-12-26T00:00:00.000Z',
+              school: inviteSchool,
+            },
+          })
+        }
+        if (url.endsWith('/invites/invite-token/accept') && method === 'POST') {
+          return jsonResponse({
+            user: staffUser,
+            schools: [staffSchool],
+            activeSchool: staffSchool,
+            school: staffSchool,
+            onboarding: onboardingComplete,
+            accessToken: 'access-1',
+            refreshToken: 'refresh-2',
+          })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/accept-invite?token=invite-token')
+
+    expect(
+      await screen.findByRole('heading', { name: /join bright stars academy/i }),
+    ).toBeInTheDocument()
+
+    await browser.type(screen.getByLabelText('Full name'), 'Grace Teacher')
+    await browser.type(screen.getByLabelText('Password'), 'grace-password-1')
+    await browser.type(screen.getByLabelText('Confirm password'), 'grace-password-1')
+    await browser.click(screen.getByRole('button', { name: /accept invitation/i }))
+
+    expect(await screen.findByRole('heading', { name: /welcome, grace/i })).toBeInTheDocument()
+    const acceptCall = requests.find((request) => request.url.endsWith('/invites/invite-token/accept'))
+    expect(acceptCall?.body).toEqual({
+      name: 'Grace Teacher',
+      password: 'grace-password-1',
+    })
+  })
+
+  it('manages the student roster and imports students from Excel', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    const classArm = {
+      id: 'class-1',
+      schoolId: 'school-1',
+      level: 'JSS 1',
+      arm: 'A',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    }
+    const students = [
+      {
+        id: 'student-1',
+        userId: 'student-user-1',
+        admissionNo: 'ADM001',
+        fullName: 'Ada Student',
+        email: null,
+        phone: '08012345678',
+        gender: 'Female',
+        dateOfBirth: '2012-03-04',
+        guardianName: 'Mr Obi',
+        guardianPhone: '08087654321',
+        status: 'ACTIVE',
+        classArmId: 'class-1',
+        classArm: { id: 'class-1', level: 'JSS 1', arm: 'A' },
+        classLabel: 'JSS 1 A',
+        importJobId: null,
+        createdAt: '2026-12-19T00:00:00.000Z',
+        updatedAt: '2026-12-19T00:00:00.000Z',
+      },
+    ]
+    const studentCredential = {
+      studentId: 'student-1',
+      admissionNo: 'ADM001',
+      fullName: 'Ada Student',
+      classLabel: 'JSS 1 A',
+      phone: '08012345678',
+      initialPassword: 'ADM001AdaStudent',
+      status: 'ACTIVE',
+    }
+    const importedCredential = {
+      studentId: 'student-2',
+      admissionNo: 'ADM002',
+      fullName: 'Bola Student',
+      classLabel: 'JSS 1 A',
+      phone: '08022222222',
+      initialPassword: 'ADM002BolaStudent',
+      status: 'ACTIVE',
+    }
+    const requests: Array<{ method: string; url: string; body?: unknown }> = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        const rawBody = init?.body
+        const body = typeof rawBody === 'string' ? (JSON.parse(rawBody) as unknown) : rawBody
+        requests.push({ method, url, body })
+
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) return jsonResponse(mePayload)
+        if (url.endsWith('/schools/school-1/academic/classes') && method === 'GET') {
+          return jsonResponse({ classes: [classArm] })
+        }
+        if (
+          url.endsWith('/schools/school-1/students/student-1/reset-password') &&
+          method === 'POST'
+        ) {
+          return jsonResponse({
+            message: 'Password reset to the initial password recipe',
+            temporaryPassword: 'ADM001AdaStudent',
+          })
+        }
+        if (
+          url.endsWith('/schools/school-1/students/student-1/credentials') &&
+          method === 'GET'
+        ) {
+          return jsonResponse(studentCredential)
+        }
+        if (url.includes('/schools/school-1/students/credentials?jobId=job-1') && method === 'GET') {
+          return jsonResponse({ credentials: [importedCredential] })
+        }
+        if (url.endsWith('/schools/school-1/students/import/validate') && method === 'POST') {
+          return jsonResponse({
+            rows: [
+              {
+                rowNumber: 2,
+                admissionNo: 'ADM002',
+                fullName: 'Bola Student',
+                className: 'JSS 1 A',
+                classArmId: 'class-1',
+                classLabel: 'JSS 1 A',
+                phone: '08022222222',
+                gender: 'Male',
+                dateOfBirth: '2011-01-02',
+                guardianName: null,
+                guardianPhone: null,
+                valid: true,
+                errors: [],
+              },
+            ],
+            summary: { total: 1, valid: 1, invalid: 0 },
+          })
+        }
+        if (url.endsWith('/schools/school-1/students/import/commit') && method === 'POST') {
+          return jsonResponse({ jobId: 'job-1', importedCount: 1 }, 201)
+        }
+        if (
+          url.endsWith('/schools/school-1/students') ||
+          url.includes('/schools/school-1/students?')
+        ) {
+          return jsonResponse({ students })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/admin/students')
+
+    expect(await screen.findByRole('heading', { name: 'Students' })).toBeInTheDocument()
+    expect(await screen.findByText('Ada Student')).toBeInTheDocument()
+    expect(screen.getByText('ADM001')).toBeInTheDocument()
+
+    await browser.click(screen.getByRole('button', { name: /reset password/i }))
+    expect(
+      await screen.findByText(/temporary password: ADM001AdaStudent/i),
+    ).toBeInTheDocument()
+    expect(
+      requests.some(
+        (request) =>
+          request.method === 'POST' &&
+          request.url.endsWith('/schools/school-1/students/student-1/reset-password'),
+      ),
+    ).toBe(true)
+
+    await browser.click(screen.getByRole('button', { name: 'Credentials' }))
+    expect(
+      await screen.findByRole('heading', { name: /credentials — ada student/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('ADM001AdaStudent')).toBeInTheDocument()
+
+    await browser.click(screen.getByRole('tab', { name: /excel import/i }))
+    const file = new File(['workbook'], 'students.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    await browser.upload(screen.getByLabelText(/completed excel file/i), file)
+    await browser.click(screen.getByRole('button', { name: /validate file/i }))
+
+    expect(await screen.findByText('Bola Student')).toBeInTheDocument()
+    const validateCall = requests.find(
+      (request) =>
+        request.method === 'POST' &&
+        request.url.endsWith('/schools/school-1/students/import/validate'),
+    )
+    expect(validateCall?.body).toBeInstanceOf(FormData)
+    const validateForm = validateCall?.body as FormData
+    expect(validateForm.get('passwordFields')).toBe('["admissionNo","fullName"]')
+    expect((validateForm.get('file') as File).name).toBe('students.xlsx')
+
+    await browser.click(screen.getByRole('button', { name: /import 1 student/i }))
+    expect(
+      await screen.findByRole('heading', { name: /imported student credentials/i }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('ADM002BolaStudent')).toBeInTheDocument()
+
+    const commitCall = requests.find(
+      (request) =>
+        request.method === 'POST' &&
+        request.url.endsWith('/schools/school-1/students/import/commit'),
+    )
+    expect(commitCall?.body).toEqual({
+      fileName: 'students.xlsx',
+      passwordFields: ['admissionNo', 'fullName'],
+      rows: [
+        {
+          rowNumber: 2,
+          admissionNo: 'ADM002',
+          fullName: 'Bola Student',
+          className: 'JSS 1 A',
+          phone: '08022222222',
+          gender: 'Male',
+          dateOfBirth: '2011-01-02',
+          guardianName: '',
+          guardianPhone: '',
+        },
+      ],
+    })
+  })
+
+  it('invites staff and assigns teaching classes and subjects', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+
+    const classArm = {
+      id: 'class-1',
+      schoolId: 'school-1',
+      level: 'JSS 1',
+      arm: 'A',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    }
+    const subject = {
+      id: 'subject-1',
+      schoolId: 'school-1',
+      name: 'Mathematics',
+      code: 'MTH',
+      createdAt: '2026-12-18T00:00:00.000Z',
+      updatedAt: '2026-12-18T00:00:00.000Z',
+    }
+    const staffMember = {
+      id: 'staff-profile-1',
+      userId: 'staff-user-1',
+      name: 'Grace Teacher',
+      email: 'grace@example.com',
+      phone: null,
+      status: 'ACTIVE',
+      membershipStatus: 'ACTIVE',
+      joinedAt: '2026-12-19T00:00:00.000Z',
+      assignmentCount: 0,
+    }
+    let invites: Array<Record<string, unknown>> = []
+    let assignments: Array<Record<string, unknown>> = []
+    const requests: Array<{ method: string; url: string; body?: unknown }> = []
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input)
+        const method = init?.method ?? 'GET'
+        const rawBody = init?.body
+        const body = typeof rawBody === 'string' ? (JSON.parse(rawBody) as unknown) : rawBody
+        requests.push({ method, url, body })
+
+        if (url.endsWith('/auth/refresh')) {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (url.endsWith('/auth/me')) return jsonResponse(mePayload)
+        if (url.endsWith('/schools/school-1/staff/invites') && method === 'GET') {
+          return jsonResponse({ invites })
+        }
+        if (url.endsWith('/schools/school-1/staff/invites') && method === 'POST') {
+          const invite = {
+            id: 'invite-1',
+            email: 'grace@example.com',
+            role: 'STAFF',
+            status: 'PENDING',
+            expiresAt: '2026-12-26T00:00:00.000Z',
+            acceptedAt: null,
+            revokedAt: null,
+            resendCount: 0,
+            createdAt: '2026-12-19T00:00:00.000Z',
+          }
+          invites = [invite]
+          return jsonResponse(
+            {
+              invite,
+              inviteUrl: 'http://localhost:5173/accept-invite?token=raw-invite-token',
+              devToken: 'raw-invite-token',
+            },
+            201,
+          )
+        }
+        if (url.endsWith('/schools/school-1/staff/assignments') && method === 'GET') {
+          return jsonResponse({ assignments })
+        }
+        if (url.endsWith('/schools/school-1/staff/assignments') && method === 'POST') {
+          const assignment = {
+            id: 'assignment-1',
+            staffUserId: 'staff-user-1',
+            staffName: 'Grace Teacher',
+            staffEmail: 'grace@example.com',
+            classArmId: 'class-1',
+            classLabel: 'JSS 1 A',
+            subjectId: 'subject-1',
+            subjectName: 'Mathematics',
+            subjectCode: 'MTH',
+            createdAt: '2026-12-19T00:00:00.000Z',
+          }
+          assignments = [assignment]
+          return jsonResponse(assignment, 201)
+        }
+        if (url.endsWith('/schools/school-1/staff') && method === 'GET') {
+          return jsonResponse({ staff: [{ ...staffMember, assignmentCount: assignments.length }] })
+        }
+        if (url.endsWith('/schools/school-1/academic/classes') && method === 'GET') {
+          return jsonResponse({ classes: [classArm] })
+        }
+        if (url.endsWith('/schools/school-1/academic/subjects') && method === 'GET') {
+          return jsonResponse({ subjects: [subject] })
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`)
+      }),
+    )
+
+    const browser = userEvent.setup()
+    renderAt('/admin/staff')
+
+    expect(
+      await screen.findByRole('heading', { name: /staff & teaching assignments/i }),
+    ).toBeInTheDocument()
+
+    await browser.type(screen.getByLabelText('Staff email address'), 'grace@example.com')
+    await browser.click(screen.getByRole('button', { name: /send invite/i }))
+
+    expect(
+      await screen.findByDisplayValue(
+        'http://localhost:5173/accept-invite?token=raw-invite-token',
+      ),
+    ).toBeInTheDocument()
+    const inviteCall = requests.find(
+      (request) =>
+        request.method === 'POST' &&
+        request.url.endsWith('/schools/school-1/staff/invites'),
+    )
+    expect(inviteCall?.body).toEqual({ email: 'grace@example.com', expiresInDays: 7 })
+
+    await screen.findByRole('option', { name: 'Grace Teacher' })
+    await browser.selectOptions(screen.getByLabelText('Staff member'), 'staff-user-1')
+    await browser.selectOptions(screen.getByLabelText('Class'), 'class-1')
+    await browser.selectOptions(screen.getByLabelText('Subject'), 'subject-1')
+    await browser.click(screen.getByRole('button', { name: /assign class/i }))
+
+    expect(
+      await screen.findByText(/assigned grace teacher to mathematics in jss 1 a/i),
+    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '1 assignment' })).toBeInTheDocument()
+    const assignmentCall = requests.find(
+      (request) =>
+        request.method === 'POST' &&
+        request.url.endsWith('/schools/school-1/staff/assignments'),
+    )
+    expect(assignmentCall?.body).toEqual({
+      staffUserId: 'staff-user-1',
+      classArmId: 'class-1',
+      subjectId: 'subject-1',
+    })
   })
 })

@@ -268,3 +268,14 @@ export function IconUsers(props: IconProps) {
     </Svg>
   )
 }
+
+export function IconSettings(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M4 7h9M18 7h2M4 17h2M11 17h9M4 12h5M14 12h6" />
+      <circle cx="15.5" cy="7" r="2.2" />
+      <circle cx="8.5" cy="17" r="2.2" />
+      <circle cx="11.5" cy="12" r="2.2" />
+    </Svg>
+  )
+}

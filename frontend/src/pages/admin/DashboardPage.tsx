@@ -7,27 +7,43 @@ import { schoolHostname } from '../../lib/slug'
 import type { SchoolDetail } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
 
-const SETUP_STEPS = [
+type SetupStep = {
+  title: string
+  detail: string
+  done: boolean
+  to?: string
+  action?: string
+}
+
+const SETUP_STEPS: SetupStep[] = [
   { title: 'Create account & school', detail: 'Done — your workspace is ready.', done: true },
   {
     title: 'Configure school profile & modules',
-    detail: 'Profile details, colours and module toggles arrive in Phase 1.',
+    detail: 'Add your logo, brand colours, MGT emails and choose which modules are active.',
     done: false,
+    to: '/admin/settings',
+    action: 'Open school settings',
   },
   {
     title: 'Set up classes, terms & subjects',
-    detail: 'Academic structure arrives in Phase 1.',
+    detail: 'Create academic sessions, mark the current term, and add classes and subjects.',
     done: false,
+    to: '/admin/academics',
+    action: 'Open academic setup',
   },
   {
     title: 'Import students & print credential slips',
-    detail: 'Excel import and onboarding queues arrive in Phase 1.',
+    detail: 'Bulk Excel import, credentials and password resets.',
     done: false,
+    to: '/admin/students',
+    action: 'Open students',
   },
   {
     title: 'Invite staff & assign classes',
-    detail: 'Invites and teaching assignments arrive in Phase 1.',
+    detail: 'Email invitations and teaching assignments.',
     done: false,
+    to: '/admin/staff',
+    action: 'Open staff',
   },
   {
     title: 'Publish your school website',
@@ -230,12 +246,20 @@ export function DashboardPage() {
               >
                 {step.done ? '✓' : index + 1}
               </span>
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <p className="font-label text-label-md text-on-surface">{step.title}</p>
                 <p className="mt-[2px] font-body text-body-sm text-on-surface-variant">
                   {step.detail}
                 </p>
               </div>
+              {step.to && step.action && (
+                <Link
+                  to={step.to}
+                  className="inline-flex shrink-0 items-center rounded-full border border-primary/70 px-md py-xs font-label text-label-sm text-primary transition-colors duration-150 hover:bg-primary hover:text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                >
+                  {step.action}
+                </Link>
+              )}
             </li>
           ))}
         </ol>
