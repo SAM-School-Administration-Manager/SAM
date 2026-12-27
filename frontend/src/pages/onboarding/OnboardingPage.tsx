@@ -6,50 +6,13 @@ import { TextField } from '../../components/ui/TextField'
 import { ApiError, fieldErrorsFrom } from '../../lib/api'
 import { schoolHostname } from '../../lib/slug'
 import { useAuth } from '../../lib/useAuth'
+import { useSchoolSetupChecklist } from '../../lib/useSchoolSetupChecklist'
 import { AuthLayout, authActionLinkClass } from '../../layouts/AuthLayout'
-
-const ONBOARDING_STEPS = [
-  {
-    title: 'Create your account & school workspace',
-    detail: 'Your admin account, school record and subdomain are ready.',
-    phase: 'Done',
-    done: true,
-  },
-  {
-    title: 'Complete your school profile',
-    detail: 'Logo, colours, contact details and module toggles.',
-    phase: 'Phase 1',
-    done: false,
-  },
-  {
-    title: 'Set up sessions, terms, classes & subjects',
-    detail: 'Academic structure your records and results depend on.',
-    phase: 'Phase 1',
-    done: false,
-  },
-  {
-    title: 'Import students & print credential slips',
-    detail: 'Bulk Excel import with admission numbers and phone numbers.',
-    phase: 'Phase 1',
-    done: false,
-  },
-  {
-    title: 'Invite staff & assign classes',
-    detail: 'Email invites for teachers and their teaching assignments.',
-    phase: 'Phase 1',
-    done: false,
-  },
-  {
-    title: 'Publish your school website',
-    detail: 'Choose a layout and launch your public school site.',
-    phase: 'Phase 5',
-    done: false,
-  },
-]
 
 export function OnboardingPage() {
   const navigate = useNavigate()
   const { user, activeSchool, logout, changePassword } = useAuth()
+  const { steps, completedCount, totalCount, isLoading: checklistLoading } = useSchoolSetupChecklist()
 
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -64,7 +27,6 @@ export function OnboardingPage() {
 
   const firstName = user.name.split(' ')[0] || 'there'
   const needsPasswordChange = user.mustChangePassword
-  const completedCount = needsPasswordChange ? 0 : 1
 
   async function handleLogout() {
     setLoggingOut(true)
@@ -142,12 +104,12 @@ export function OnboardingPage() {
           </h1>
           <p className="mt-sm max-w-xl text-pretty font-body text-body-md text-on-surface-variant">
             {activeSchool
-              ? `${activeSchool.name} is set up at ${schoolHostname(activeSchool.slug)}. This checklist will walk you through the rest as each phase unlocks.`
+              ? `${activeSchool.name} is set up at ${schoolHostname(activeSchool.slug)}. Follow the checklist below to get your school fully ready.`
               : 'Your platform account is ready. Open the platform admin console to manage schools, billing and audit logs.'}
           </p>
         </div>
         <span className="rounded-full bg-surface-container-high px-md py-xs font-label text-label-sm text-on-surface">
-          {completedCount} of {ONBOARDING_STEPS.length} done
+          {checklistLoading ? 'Checking…' : `${completedCount} of ${totalCount} done`}
         </span>
       </div>
 
@@ -155,13 +117,13 @@ export function OnboardingPage() {
         className="mt-lg h-2 w-full overflow-hidden rounded-full bg-surface-container-high"
         role="progressbar"
         aria-valuemin={0}
-        aria-valuemax={ONBOARDING_STEPS.length}
+        aria-valuemax={totalCount}
         aria-valuenow={completedCount}
         aria-label="Onboarding progress"
       >
         <div
           className="h-full rounded-full bg-secondary transition-all duration-300"
-          style={{ width: `${(completedCount / ONBOARDING_STEPS.length) * 100}%` }}
+          style={{ width: `${totalCount > 0 ? (completedCount / totalCount) * 100 : 0}%` }}
         />
       </div>
 
@@ -231,16 +193,16 @@ export function OnboardingPage() {
       <section className="mt-xl">
         <h2 className="font-title text-title-lg text-on-surface">Setup checklist</h2>
         <ol className="mt-md flex flex-col gap-sm">
-          {ONBOARDING_STEPS.map((step, index) => (
+          {steps.map((step, index) => (
             <li
               key={step.title}
-              className={`flex items-start justify-between gap-md rounded-xl border p-md ${
+              className={`flex flex-wrap items-center justify-between gap-md rounded-xl border p-md ${
                 step.done
                   ? 'border-success/30 bg-success/5'
                   : 'border-outline-variant/60 bg-surface-container-low/50'
               }`}
             >
-              <div className="flex items-start gap-md">
+              <div className="flex min-w-0 items-start gap-md">
                 <span
                   className={`mt-[2px] flex h-7 w-7 shrink-0 items-center justify-center rounded-full font-label text-label-sm ${
                     step.done
@@ -258,15 +220,25 @@ export function OnboardingPage() {
                   </p>
                 </div>
               </div>
-              <span
-                className={`shrink-0 rounded-full px-sm py-[2px] font-label text-[11px] uppercase tracking-wide ${
-                  step.done
-                    ? 'bg-success/10 text-success'
-                    : 'bg-surface-container-high text-on-surface-variant'
-                }`}
-              >
-                {step.phase}
-              </span>
+              <div className="flex shrink-0 items-center gap-sm">
+                <span
+                  className={`rounded-full px-sm py-[2px] font-label text-[11px] uppercase tracking-wide ${
+                    step.done
+                      ? 'bg-success/10 text-success'
+                      : 'bg-surface-container-high text-on-surface-variant'
+                  }`}
+                >
+                  {step.done ? 'Done' : 'To do'}
+                </span>
+                {step.to && step.action && (
+                  <Link
+                    to={step.to}
+                    className="font-label text-label-sm text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    {step.action}
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ol>

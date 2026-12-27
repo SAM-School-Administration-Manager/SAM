@@ -1,56 +1,12 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Alert } from '../../components/ui/Alert'
+import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../lib/api'
 import { schoolHostname } from '../../lib/slug'
+import { useSchoolSetupChecklist } from '../../lib/useSchoolSetupChecklist'
 import type { SchoolDetail } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
-
-type SetupStep = {
-  title: string
-  detail: string
-  done: boolean
-  to?: string
-  action?: string
-}
-
-const SETUP_STEPS: SetupStep[] = [
-  { title: 'Create account & school', detail: 'Done — your workspace is ready.', done: true },
-  {
-    title: 'Configure school profile & modules',
-    detail: 'Add your logo, brand colours, MGT emails and choose which modules are active.',
-    done: false,
-    to: '/admin/settings',
-    action: 'Open school settings',
-  },
-  {
-    title: 'Set up classes, terms & subjects',
-    detail: 'Create academic sessions, mark the current term, and add classes and subjects.',
-    done: false,
-    to: '/admin/academics',
-    action: 'Open academic setup',
-  },
-  {
-    title: 'Import students & print credential slips',
-    detail: 'Bulk Excel import, credentials and password resets.',
-    done: false,
-    to: '/admin/students',
-    action: 'Open students',
-  },
-  {
-    title: 'Invite staff & assign classes',
-    detail: 'Email invitations and teaching assignments.',
-    done: false,
-    to: '/admin/staff',
-    action: 'Open staff',
-  },
-  {
-    title: 'Publish your school website',
-    detail: 'Public site and page builder arrive in Phase 5.',
-    done: false,
-  },
-]
 
 function formatDate(iso: string): string {
   try {
@@ -60,20 +16,35 @@ function formatDate(iso: string): string {
   }
 }
 
+function statusLabel(status?: string): string {
+  if (!status) return 'Loading'
+  const map: Record<string, string> = {
+    TRIAL: 'Trial',
+    ACTIVE: 'Active',
+    GRACE: 'Grace period',
+    CANCELED: 'Canceled',
+    EXPIRED: 'Expired',
+  }
+  return map[status] ?? status
+}
+
 export function DashboardPage() {
   const { activeSchool, user } = useAuth()
   const [showAllSteps, setShowAllSteps] = useState(false)
 
-  const schoolQuery = useQuery({
+  const schoolQuery = useQuery<SchoolDetail>({
     queryKey: ['school', activeSchool?.id],
     queryFn: () => apiFetch<SchoolDetail>(`/schools/${activeSchool!.id}`),
     enabled: Boolean(activeSchool?.id),
   })
+  const { steps, completedCount, totalCount, isLoading: checklistLoading, billing } =
+    useSchoolSetupChecklist()
 
   if (!activeSchool) return null
 
   const school = schoolQuery.data
-  const visibleSteps = showAllSteps ? SETUP_STEPS : SETUP_STEPS.slice(0, 3)
+  const visibleSteps = showAllSteps ? steps : steps.slice(0, 3)
+  const planName = billing?.plan?.name
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-lg">
@@ -84,7 +55,8 @@ export function DashboardPage() {
             Welcome, {user?.name?.split(' ')[0] || 'there'}
           </h1>
           <p className="mt-xs font-body text-body-md text-on-surface-variant">
-            This is your school admin shell. Modules unlock as each phase of SAM is built.
+            Manage your academics, students, staff, fees, results, announcements and public school
+            website from one workspace.
           </p>
         </div>
         <Link
@@ -98,9 +70,7 @@ export function DashboardPage() {
       {schoolQuery.isError && (
         <Alert>
           <div className="flex flex-wrap items-center justify-between gap-sm">
-            <span>
-              We couldn&apos;t load your school profile. It may have been updated elsewhere.
-            </span>
+            <span>We couldn&apos;t load your school profile. It may have been updated elsewhere.</span>
             <button
               type="button"
               onClick={() => void schoolQuery.refetch()}
@@ -113,13 +83,12 @@ export function DashboardPage() {
       )}
 
       <div className="grid grid-cols-1 gap-lg lg:grid-cols-3">
-        {/* School profile */}
         <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5 lg:col-span-2">
           <div className="flex items-start justify-between gap-md">
             <div>
               <h2 className="font-title text-title-lg text-on-surface">School profile</h2>
               <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-                Loaded from your school record.
+                Your public school address and contact details.
               </p>
             </div>
             {school && (
@@ -146,28 +115,20 @@ export function DashboardPage() {
                 <dd className="mt-xs font-title text-title-md text-on-surface">{school.name}</dd>
               </div>
               <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-md">
-                <dt className="font-label text-label-sm uppercase text-on-surface-variant">
-                  School URL
-                </dt>
+                <dt className="font-label text-label-sm uppercase text-on-surface-variant">School URL</dt>
                 <dd className="mt-xs break-all font-mono text-mono-sm text-on-surface">
                   {schoolHostname(school.slug)}
                 </dd>
               </div>
               <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-md">
-                <dt className="font-label text-label-sm uppercase text-on-surface-variant">
-                  Contact email
-                </dt>
+                <dt className="font-label text-label-sm uppercase text-on-surface-variant">Contact email</dt>
                 <dd className="mt-xs break-all font-body text-body-md text-on-surface">
                   {school.settings.contactEmail ?? 'Not set yet'}
                 </dd>
               </div>
               <div className="rounded-xl border border-outline-variant/60 bg-surface-container-low p-md">
-                <dt className="font-label text-label-sm uppercase text-on-surface-variant">
-                  Created
-                </dt>
-                <dd className="mt-xs font-body text-body-md text-on-surface">
-                  {formatDate(school.createdAt)}
-                </dd>
+                <dt className="font-label text-label-sm uppercase text-on-surface-variant">Created</dt>
+                <dd className="mt-xs font-body text-body-md text-on-surface">{formatDate(school.createdAt)}</dd>
               </div>
             </dl>
           ) : (
@@ -177,19 +138,25 @@ export function DashboardPage() {
           )}
         </section>
 
-        {/* Plan + account */}
         <div className="flex flex-col gap-lg">
           <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
             <div className="flex items-center justify-between gap-sm">
               <h2 className="font-title text-title-lg text-on-surface">Plan</h2>
               <span className="rounded-full bg-secondary/15 px-md py-xs font-label text-label-sm text-on-secondary">
-                Trial
+                {statusLabel(billing?.subscription?.status)}
               </span>
             </div>
             <p className="mt-sm font-body text-body-sm text-on-surface-variant">
-              Your school starts on the free trial. Plan tiers, invoices and renewal reminders arrive
-              with billing in Phase 8.
+              {planName
+                ? `You are on the ${planName} plan. Manage renewals, invoices and plan changes from Billing.`
+                : 'View your current plan, subscription invoices and renewal details in Billing.'}
             </p>
+            <Link
+              to="/admin/billing"
+              className="mt-sm inline-block font-label text-label-md text-primary underline-offset-4 hover:underline"
+            >
+              Open billing
+            </Link>
           </section>
 
           <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
@@ -212,17 +179,16 @@ export function DashboardPage() {
         </div>
       </div>
 
-      {/* Setup checklist */}
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
         <div className="flex flex-wrap items-center justify-between gap-md">
           <div>
             <h2 className="font-title text-title-lg text-on-surface">Set up your school</h2>
             <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-              The path from a fresh account to a live school portal.
+              Track your school&apos;s progress from initial setup to a live portal and website.
             </p>
           </div>
           <span className="rounded-full bg-surface-container-low px-md py-xs font-label text-label-sm text-on-surface-variant">
-            1 of {SETUP_STEPS.length} complete
+            {checklistLoading ? 'Checking…' : `${completedCount} of ${totalCount} complete`}
           </span>
         </div>
 
@@ -230,10 +196,8 @@ export function DashboardPage() {
           {visibleSteps.map((step, index) => (
             <li
               key={step.title}
-              className={`flex items-start gap-md rounded-xl border p-md ${
-                step.done
-                  ? 'border-success/30 bg-success/5'
-                  : 'border-outline-variant/60 bg-surface-container-low/60'
+              className={`flex flex-wrap items-start gap-md rounded-xl border p-md ${
+                step.done ? 'border-success/30 bg-success/5' : 'border-outline-variant/60 bg-surface-container-low/60'
               }`}
             >
               <span
@@ -248,9 +212,7 @@ export function DashboardPage() {
               </span>
               <div className="min-w-0 flex-1">
                 <p className="font-label text-label-md text-on-surface">{step.title}</p>
-                <p className="mt-[2px] font-body text-body-sm text-on-surface-variant">
-                  {step.detail}
-                </p>
+                <p className="mt-[2px] font-body text-body-sm text-on-surface-variant">{step.detail}</p>
               </div>
               {step.to && step.action && (
                 <Link
@@ -264,15 +226,18 @@ export function DashboardPage() {
           ))}
         </ol>
 
-        {SETUP_STEPS.length > 3 && (
+        <div className="mt-md flex flex-wrap items-center justify-between gap-sm">
           <button
             type="button"
             onClick={() => setShowAllSteps((open) => !open)}
-            className="mt-md font-label text-label-md text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="font-label text-label-md text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
           >
-            {showAllSteps ? 'Show fewer steps' : `Show all ${SETUP_STEPS.length} steps`}
+            {showAllSteps ? 'Show fewer steps' : `Show all ${totalCount} steps`}
           </button>
-        )}
+          {completedCount === totalCount && (
+            <span className="font-body text-body-sm text-success">Your school setup is complete.</span>
+          )}
+        </div>
       </section>
     </div>
   )

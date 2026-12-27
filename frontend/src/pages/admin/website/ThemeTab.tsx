@@ -2,11 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Alert } from '../../../components/ui/Alert'
 import { TextField } from '../../../components/ui/TextField'
-import { ApiError, apiFetch, apiUpload, errorDetails } from '../../../lib/api'
-import type { SchoolDetail, UploadResult } from '../../../lib/types'
+import { ImageUploadField } from '../../../components/ui/ImageUploadField'
+import { ApiError, apiFetch, errorDetails } from '../../../lib/api'
+import type { SchoolDetail } from '../../../lib/types'
 
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024
-const ACCEPTED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/
 
 const buttonClass =
@@ -40,9 +39,7 @@ export function ThemeTab({ schoolId }: { schoolId: string }) {
   const queryClient = useQueryClient()
   const [form, setForm] = useState<ThemeForm | null>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
-  const [uploading, setUploading] = useState(false)
   const [saved, setSaved] = useState(false)
-  const [logoFailed, setLogoFailed] = useState(false)
 
   const query = useQuery<SchoolDetail>({
     queryKey: ['school', schoolId],
@@ -52,7 +49,6 @@ export function ThemeTab({ schoolId }: { schoolId: string }) {
   useEffect(() => {
     if (query.data) {
       setForm(toThemeForm(query.data))
-      setLogoFailed(false)
     }
   }, [query.data])
 
@@ -72,34 +68,6 @@ export function ThemeTab({ schoolId }: { schoolId: string }) {
   function update<K extends keyof ThemeForm>(key: K, value: ThemeForm[K]) {
     setSaved(false)
     setForm((current) => (current ? { ...current, [key]: value } : current))
-  }
-
-  async function handleUpload(file: File | undefined) {
-    if (!file) return
-    setUploadError(null)
-    if (!ACCEPTED_MIME_TYPES.has(file.type)) {
-      setUploadError('Only JPG, PNG, WebP and GIF images are accepted.')
-      return
-    }
-    if (file.size > MAX_UPLOAD_BYTES) {
-      setUploadError('Logo must be 5MB or smaller.')
-      return
-    }
-
-    setUploading(true)
-    try {
-      const formData = new FormData()
-      formData.append('file', file)
-      const result = await apiUpload<UploadResult>('/uploads', formData)
-      update('logoUrl', result.file.url)
-      setLogoFailed(false)
-    } catch (error) {
-      setUploadError(
-        error instanceof ApiError ? error.message : 'Logo upload failed. Please try again.',
-      )
-    } finally {
-      setUploading(false)
-    }
   }
 
   if (query.isPending) {
@@ -151,57 +119,15 @@ export function ThemeTab({ schoolId }: { schoolId: string }) {
         </p>
 
         <div className="mt-lg grid grid-cols-1 gap-lg md:grid-cols-2">
-          <div className="flex flex-col gap-sm">
-            <p className="font-label text-label-md text-on-surface">School logo</p>
-            <div
-              className="flex h-28 items-center justify-center rounded-2xl border border-outline-variant bg-surface-container-low p-md"
-              style={{ borderColor: form.primaryColor }}
-            >
-              {form.logoUrl && !logoFailed ? (
-                <img
-                  src={form.logoUrl}
-                  alt="School logo preview"
-                  onError={() => setLogoFailed(true)}
-                  className="max-h-20 max-w-full object-contain"
-                />
-              ) : (
-                <span className="font-display text-title-lg" style={{ color: form.primaryColor }}>
-                  Logo preview
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-sm">
-              <label
-                className={`${buttonClass} cursor-pointer`}
-                aria-label="Upload logo"
-              >
-                {uploading ? 'Uploading…' : 'Upload logo'}
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp,image/gif"
-                  disabled={uploading}
-                  onChange={(event) => {
-                    void handleUpload(event.target.files?.[0])
-                    event.target.value = ''
-                  }}
-                  className="sr-only"
-                />
-              </label>
-            </div>
-            <p className="font-body text-body-sm text-on-surface-variant">
-              JPG, PNG, WebP or GIF up to 5MB.
-            </p>
-            <TextField
-              id="theme-logo-url"
-              label="Logo URL"
-              value={form.logoUrl}
-              onChange={(event) => {
-                setLogoFailed(false)
-                update('logoUrl', event.target.value)
-              }}
-              hint="You can also paste an existing image URL."
-            />
-          </div>
+          <ImageUploadField
+            id="theme-logo"
+            label="School logo"
+            uploadLabel="Upload logo"
+            urlLabel="Logo URL"
+            value={form.logoUrl}
+            onChange={(url) => update('logoUrl', url)}
+            hint="Drag & drop your logo or choose a file from your device — you can still paste a URL below."
+          />
 
           <div className="flex flex-col gap-md">
             <div className="flex flex-col gap-xs">

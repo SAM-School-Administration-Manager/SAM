@@ -1,5 +1,7 @@
 import crypto from 'node:crypto'
+import type { ChannelType } from '@prisma/client'
 import { env } from '../config/env.js'
+import { sendOutboxMessageToProvider } from './providers/index.js'
 
 export const OTP_TTL_MINUTES = 10
 export const OTP_MAX_ATTEMPTS = 5
@@ -16,9 +18,16 @@ export function devOtpsEnabled(): boolean {
   return env.NODE_ENV !== 'production'
 }
 
-/** Dev delivery adapter. Real SMS/WhatsApp/email OTP providers arrive in Phase 8. */
-export function deliverOtp(type: string, value: string, otp: string): void {
-  if (env.NODE_ENV === 'development') {
-    console.log(`[dev-otp] ${type} ${value}: ${otp}`)
-  }
+export async function deliverOtp(type: ChannelType, value: string, otp: string): Promise<void> {
+  const body =
+    type === 'EMAIL'
+      ? `Your SAM verification code is ${otp}. Enter it to verify this channel. Valid for ${OTP_TTL_MINUTES} minutes. If you did not request this code, you can ignore this message.`
+      : `Your SAM verification code is ${otp}. Valid for ${OTP_TTL_MINUTES} min.`
+  await sendOutboxMessageToProvider({
+    provider: type,
+    recipient: value,
+    subject: type === 'EMAIL' ? 'Your SAM channel verification code' : null,
+    body,
+    kind: 'CHANNEL_OTP',
+  })
 }

@@ -1,8 +1,10 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { Alert } from '../../components/ui/Alert'
 import { TextField } from '../../components/ui/TextField'
-import { ApiError, errorDetails } from '../../lib/api'
+import { ApiError, apiFetch, errorDetails } from '../../lib/api'
+import { currentHost, isCustomDomainHost } from '../../lib/host'
 import { currentSchoolSlug, rootDomain } from '../../lib/slug'
 import { useAuth } from '../../lib/useAuth'
 import { AuthLayout, authActionLinkClass } from '../../layouts/AuthLayout'
@@ -151,7 +153,31 @@ function StudentLoginForm({ schoolSlug }: { schoolSlug: string }) {
 export function LoginPage() {
   const schoolSlug = currentSchoolSlug()
   if (schoolSlug) return <StudentLoginForm schoolSlug={schoolSlug} />
+  if (isCustomDomainHost()) return <CustomDomainLoginForm />
 
+  return <EmailLoginForm />
+}
+
+function CustomDomainLoginForm() {
+  const query = useQuery<{ school: { slug: string } }>({
+    queryKey: ['public-school-slug', currentHost()],
+    queryFn: () =>
+      apiFetch<{ school: { slug: string } }>(
+        `/public/school?host=${encodeURIComponent(currentHost())}`,
+        { auth: false },
+      ),
+    retry: false,
+  })
+
+  if (query.isPending) {
+    return (
+      <div className="flex min-h-[40vh] items-center justify-center font-body text-body-md text-on-surface-variant">
+        Loading school login…
+      </div>
+    )
+  }
+
+  if (query.data) return <StudentLoginForm schoolSlug={query.data.school.slug} />
   return <EmailLoginForm />
 }
 

@@ -6,6 +6,7 @@ import {
   IconCalendar,
   IconClose,
   IconFees,
+  IconMail,
   IconMenu,
   IconNotices,
   IconOverview,
@@ -46,10 +47,12 @@ const SETUP_LINKS: Array<{
   { label: 'School settings', to: '/admin/settings', icon: IconSettings },
   { label: 'Academic setup', to: '/admin/academics', icon: IconCalendar },
   { label: 'Billing', to: '/admin/billing', icon: IconShield },
+  { label: 'Channels', to: '/admin/channels', icon: IconMail },
 ]
 
 function pageLabelFor(pathname: string): string {
   if (pathname.startsWith('/admin/billing')) return 'Billing'
+  if (pathname.startsWith('/admin/channels')) return 'Channels'
   if (pathname.startsWith('/admin/settings')) return 'School settings'
   if (pathname.startsWith('/admin/academics')) return 'Academic setup'
   if (pathname.startsWith('/admin/students')) return 'Students'

@@ -231,6 +231,14 @@ export function IconDownload(props: IconProps) {
   )
 }
 
+export function IconUpload(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4.5 19.5h15" />
+    </Svg>
+  )
+}
+
 export function IconSend(props: IconProps) {
   return (
     <Svg {...props}>

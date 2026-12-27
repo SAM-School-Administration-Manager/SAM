@@ -46,6 +46,21 @@ import { ThemeTab } from './website/ThemeTab'
 import { BlockConfigEditor } from './website/BlockConfigEditor'
 
 type DraftBlock = SiteBlock & { isNew?: boolean }
+type PageFormState = {
+  title: string
+  slug: string
+  seoTitle: string
+  seoDescription: string
+  isHome: boolean
+}
+type PageDraftSnapshot = {
+  draftBlocks: DraftBlock[]
+  originalBlocks: SiteBlock[]
+  deletedIds: string[]
+  selectedBlockId: string | null
+  pageForm: PageFormState
+  dirty: boolean
+}
 type TabKey = 'pages' | 'theme' | 'domains'
 type ViewMode = 'editor' | 'desktop' | 'mobile'
 
@@ -194,7 +209,15 @@ function SortableBlockRow({
   )
 }
 
-function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolSlug: string }) {
+function PagesAndBlocksTab({
+  schoolId,
+  schoolSlug,
+  draftCache,
+}: {
+  schoolId: string
+  schoolSlug: string
+  draftCache: Map<string, PageDraftSnapshot>
+}) {
   const queryClient = useQueryClient()
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null)
   const [draftBlocks, setDraftBlocks] = useState<DraftBlock[]>([])
@@ -208,7 +231,7 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
   const [newTitle, setNewTitle] = useState('')
   const [newSlug, setNewSlug] = useState('')
   const [newIsHome, setNewIsHome] = useState(false)
-  const [pageForm, setPageForm] = useState({
+  const [pageForm, setPageForm] = useState<PageFormState>({
     title: '',
     slug: '',
     seoTitle: '',
@@ -216,6 +239,7 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
     isHome: false,
   })
   const tempId = useRef(0)
+  const loadedPageIdRef = useRef<string | null>(null)
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -249,6 +273,22 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
   useEffect(() => {
     if (!detailQuery.data) return
     const { page, blocks } = detailQuery.data
+    // Never overwrite local draft edits for the page currently being edited on background refetches.
+    if (loadedPageIdRef.current === page.id) return
+    loadedPageIdRef.current = page.id
+
+    const cached = draftCache.get(page.id)
+    if (cached?.dirty) {
+      setDraftBlocks(cached.draftBlocks)
+      setOriginalBlocks(cached.originalBlocks)
+      setDeletedIds(cached.deletedIds)
+      setSelectedBlockId(cached.selectedBlockId)
+      setPageForm(cached.pageForm)
+      setDirty(true)
+      return
+    }
+
+    draftCache.delete(page.id)
     setDraftBlocks(blocks)
     setOriginalBlocks(blocks)
     setDeletedIds([])
@@ -263,7 +303,53 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
       seoDescription: page.seoDescription ?? '',
       isHome: page.isHome,
     })
-  }, [detailQuery.data])
+  }, [detailQuery.data, draftCache])
+
+  useEffect(() => {
+    const pageId = loadedPageIdRef.current
+    if (!pageId) return
+    if (!dirty) {
+      draftCache.delete(pageId)
+      return
+    }
+    draftCache.set(pageId, {
+      draftBlocks,
+      originalBlocks,
+      deletedIds,
+      selectedBlockId,
+      pageForm,
+      dirty,
+    })
+  }, [
+    draftBlocks,
+    originalBlocks,
+    deletedIds,
+    selectedBlockId,
+    pageForm,
+    dirty,
+    draftCache,
+  ])
+
+  // Prevent dropping a file outside a dropzone from navigating the browser away from the editor.
+  useEffect(() => {
+    const preventFileNavigation = (event: Event) => event.preventDefault()
+    window.addEventListener('dragover', preventFileNavigation)
+    window.addEventListener('drop', preventFileNavigation)
+    return () => {
+      window.removeEventListener('dragover', preventFileNavigation)
+      window.removeEventListener('drop', preventFileNavigation)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!dirty) return
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
 
   const selectedPage = pagesQuery.data?.pages.find((page) => page.id === selectedPageId) ?? null
   const selectedBlock = draftBlocks.find((block) => block.id === selectedBlockId) ?? null
@@ -278,6 +364,7 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
       setError(null)
       setNotice(`Created page “${page.title}”.`)
       void queryClient.invalidateQueries({ queryKey: ['site-pages', schoolId] })
+      loadedPageIdRef.current = null
       setSelectedPageId(page.id)
     },
   })
@@ -310,14 +397,40 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
   })
 
   function selectPage(id: string) {
+    const currentPageId = loadedPageIdRef.current
+    if (currentPageId && currentPageId !== id && dirty) {
+      draftCache.set(currentPageId, {
+        draftBlocks,
+        originalBlocks,
+        deletedIds,
+        selectedBlockId,
+        pageForm,
+        dirty: true,
+      })
+    }
+
     setSelectedPageId(id)
+    setNotice(null)
+    setError(null)
+
+    const cached = draftCache.get(id)
+    if (cached?.dirty) {
+      loadedPageIdRef.current = id
+      setDraftBlocks(cached.draftBlocks)
+      setOriginalBlocks(cached.originalBlocks)
+      setDeletedIds(cached.deletedIds)
+      setSelectedBlockId(cached.selectedBlockId)
+      setPageForm(cached.pageForm)
+      setDirty(true)
+      return
+    }
+
+    loadedPageIdRef.current = null
     setDraftBlocks([])
     setOriginalBlocks([])
     setDeletedIds([])
     setSelectedBlockId(null)
     setDirty(false)
-    setNotice(null)
-    setError(null)
   }
 
   function addBlock(type: SiteBlockType) {
@@ -445,6 +558,7 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
       }
 
       const idMap = new Map<string, string>()
+      const createdByTempId = new Map<string, SiteBlock>()
       for (const block of draftBlocks) {
         if (!block.isNew) continue
         const created = await apiFetch<SiteBlock>(`/schools/${schoolId}/site/pages/${pageId}/blocks`, {
@@ -456,6 +570,7 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
           },
         })
         idMap.set(block.id, created.id)
+        createdByTempId.set(block.id, created)
       }
 
       const finalIds = draftBlocks.map((block) => idMap.get(block.id) ?? block.id)
@@ -465,6 +580,32 @@ function PagesAndBlocksTab({ schoolId, schoolSlug }: { schoolId: string; schoolS
           body: { blockIds: finalIds },
         })
       }
+
+      // Commit saved state locally with real server IDs so subsequent saves update rather than duplicate.
+      const byId = new Map<string, SiteBlock>()
+      for (const block of draftBlocks) {
+        const created = createdByTempId.get(block.id)
+        if (created) {
+          byId.set(created.id, created)
+          continue
+        }
+        const original = originalById.get(block.id)
+        if (original) {
+          byId.set(original.id, {
+            ...original,
+            config: cleanBlockConfig(block.type, block.config),
+            visible: block.visible,
+          })
+        }
+      }
+      const committed = finalIds
+        .map((id) => byId.get(id))
+        .filter((block): block is SiteBlock => Boolean(block))
+      setDraftBlocks(committed)
+      setOriginalBlocks(committed)
+      setDeletedIds([])
+      setDirty(false)
+      setSelectedBlockId((current) => (current ? (idMap.get(current) ?? current) : current))
 
       await queryClient.invalidateQueries({ queryKey: ['site-pages', schoolId] })
       await queryClient.invalidateQueries({ queryKey: ['site-page', schoolId, pageId] })
@@ -960,6 +1101,7 @@ export function WebsitePage() {
   const toast = useToast()
   const [tab, setTab] = useState<TabKey>('pages')
   const [exporting, setExporting] = useState(false)
+  const [pageDraftCache] = useState(() => new Map<string, PageDraftSnapshot>())
 
   if (!activeSchool) return null
   const schoolId = activeSchool.id
@@ -1026,7 +1168,11 @@ export function WebsitePage() {
 
       <div role="tabpanel">
         {tab === 'pages' ? (
-          <PagesAndBlocksTab schoolId={activeSchool.id} schoolSlug={activeSchool.slug} />
+          <PagesAndBlocksTab
+            schoolId={activeSchool.id}
+            schoolSlug={activeSchool.slug}
+            draftCache={pageDraftCache}
+          />
         ) : tab === 'theme' ? (
           <ThemeTab schoolId={activeSchool.id} />
         ) : (

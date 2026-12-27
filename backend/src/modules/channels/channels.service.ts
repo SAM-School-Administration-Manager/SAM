@@ -1,5 +1,7 @@
+import type { ChannelType } from '@prisma/client'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
+import { logger } from '../../lib/logger.js'
 import { deliverOtp, devOtpsEnabled, generateOtp, OTP_MAX_ATTEMPTS, otpExpiry } from '../../lib/otp.js'
 import { hashPassword, verifyPassword } from '../../lib/password.js'
 import { normalizePhone } from '../../lib/phone.js'
@@ -68,8 +70,22 @@ export async function listMyChannels(userId: string) {
   return links.map((link) => serialize({ ...link.channel, links: [link] }))
 }
 
-async function issueOtp(channel: { id: string; type: string; value: string }) {
+async function issueOtp(channel: { id: string; type: ChannelType; value: string }) {
   const otp = generateOtp()
+  try {
+    await deliverOtp(channel.type, channel.value, otp)
+  } catch (error) {
+    logger.error('otp.delivery_failed', {
+      channelType: channel.type,
+      channelId: channel.id,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    })
+    throw new AppError(
+      502,
+      'OTP_DELIVERY_FAILED',
+      'Could not send your verification code right now. Check the address or number and try again.',
+    )
+  }
   const otpHash = await hashPassword(otp)
   await prisma.announcementChannel.update({
     where: { id: channel.id },
@@ -79,7 +95,6 @@ async function issueOtp(channel: { id: string; type: string; value: string }) {
       verificationAttempts: 0,
     },
   })
-  deliverOtp(channel.type, channel.value, otp)
   return otp
 }
 

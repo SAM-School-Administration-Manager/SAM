@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import type { Request, RequestHandler } from 'express'
 import { env } from '../config/env.js'
 
@@ -92,10 +93,35 @@ export function createRateLimiter(options: RateLimitOptions): RequestHandler {
   }
 }
 
+/**
+ * Per-IP ceiling across auth endpoints (including token refresh). Generous enough for a school lab
+ * or campus NAT where many users share one public IP.
+ */
+export const authIpRateLimiter = createRateLimiter({
+  windowMs: env.RATE_LIMIT_AUTH_WINDOW_MS,
+  max: env.RATE_LIMIT_AUTH_IP_MAX,
+  keyPrefix: 'auth-ip',
+})
+
+/**
+ * Brute-force limit per IP + account identifier (hashed so identifiers are not kept in clear in memory).
+ * Different accounts behind the same school IP do not consume each other's login attempts.
+ */
 export const authRateLimiter = createRateLimiter({
   windowMs: env.RATE_LIMIT_AUTH_WINDOW_MS,
   max: env.RATE_LIMIT_AUTH_MAX,
   keyPrefix: 'auth',
+  keyFn: (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const identifier =
+      body.identifier ?? body.email ??
+      (body.admissionNumber ? `${String(body.schoolSlug ?? '')}:${body.admissionNumber}` : '')
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+    const digest = identifier
+      ? createHash('sha256').update(String(identifier).trim().toLowerCase()).digest('hex').slice(0, 24)
+      : 'no-identifier'
+    return `${ip}:${digest}`
+  },
 })
 
 export const otpRateLimiter = createRateLimiter({

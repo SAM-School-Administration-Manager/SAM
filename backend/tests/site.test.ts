@@ -1,17 +1,20 @@
 import request from 'supertest'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import app from '../src/app.js'
+import { env } from '../src/config/env.js'
 import { hashPassword } from '../src/lib/password.js'
 import { testPrisma } from './db.js'
 
 const dnsMocks = vi.hoisted(() => ({
   lookupCname: vi.fn<(_hostname: string) => Promise<string[]>>(async () => []),
   lookupA: vi.fn<(_hostname: string) => Promise<string[]>>(async () => []),
+  lookupSystemA: vi.fn<(_hostname: string) => Promise<string[]>>(async () => []),
 }))
 
 vi.mock('../src/lib/dns.js', () => ({
   lookupCname: dnsMocks.lookupCname,
   lookupA: dnsMocks.lookupA,
+  lookupSystemA: dnsMocks.lookupSystemA,
 }))
 
 type AdminSession = {
@@ -57,8 +60,10 @@ describe('Phase 5 — public site, page builder and domains', () => {
   beforeEach(() => {
     dnsMocks.lookupCname.mockReset()
     dnsMocks.lookupA.mockReset()
+    dnsMocks.lookupSystemA.mockReset()
     dnsMocks.lookupCname.mockResolvedValue([])
     dnsMocks.lookupA.mockResolvedValue([])
+    dnsMocks.lookupSystemA.mockResolvedValue([])
   })
 
   it('seeds default pages on signup and exposes published site via subdomain host', async () => {
@@ -337,6 +342,50 @@ describe('Phase 5 — public site, page builder and domains', () => {
       .set(auth(admin.accessToken))
     expect(removed.status).toBe(204)
     expect(await testPrisma.domain.findUnique({ where: { id: domainId } })).toBeNull()
+  })
+
+  it('only uses the OS hosts resolver for domain verification in development', async () => {
+    const admin = await signup('hosts-admin@example.com', 'Hosts Test School')
+    const base = `/api/schools/${admin.activeSchool.id}/domains`
+    const added = await request(app)
+      .post(base)
+      .set(auth(admin.accessToken))
+      .send({ hostname: 'school.test' })
+    expect(added.status).toBe(201)
+    expect(added.body.instructions.records).toContainEqual({
+      type: 'A',
+      name: 'school.test',
+      value: '127.0.0.1',
+    })
+    const domainId = added.body.domain.id as string
+
+    dnsMocks.lookupA.mockImplementation(async (hostname: string) =>
+      hostname === 'localhost' ? ['127.0.0.1'] : [],
+    )
+    dnsMocks.lookupSystemA.mockImplementation(async (hostname: string) =>
+      hostname === 'school.test' ? ['127.0.0.1'] : [],
+    )
+
+    const outsideDev = await request(app)
+      .post(`${base}/${domainId}/verify`)
+      .set(auth(admin.accessToken))
+    expect(outsideDev.status).toBe(200)
+    expect(outsideDev.body.domain.status).toBe('FAILED')
+    expect(dnsMocks.lookupSystemA).not.toHaveBeenCalled()
+
+    const originalEnv = env.NODE_ENV
+    try {
+      env.NODE_ENV = 'development'
+      const inDev = await request(app)
+        .post(`${base}/${domainId}/verify`)
+        .set(auth(admin.accessToken))
+      expect(inDev.status).toBe(200)
+      expect(inDev.body.domain.status).toBe('VERIFIED')
+      expect(inDev.body.verification.method).toBe('A')
+      expect(dnsMocks.lookupSystemA).toHaveBeenCalledWith('school.test')
+    } finally {
+      env.NODE_ENV = originalEnv
+    }
   })
 
   it('validates theme settings and returns only public announcements', async () => {

@@ -165,11 +165,21 @@ export function DomainsTab({ schoolId }: { schoolId: string }) {
     return <Alert>We could not load your domains. Try refreshing the page.</Alert>
   }
 
-  const { subdomain, domains } = query.data
+  const { baseDomain, subdomain, domains } = query.data
+  const isLocalDev = baseDomain === 'localhost'
   const hostnameError = errorDetails(addMutation.error).find((d) => d.path === 'hostname')?.message
 
   return (
     <div className="flex flex-col gap-lg">
+      {isLocalDev && (
+        <Alert tone="info">
+          Testing without a domain? Use a free local address ending in .test (for example{' '}
+          <span className="font-mono">school.test</span>). Add{' '}
+          <span className="font-mono">127.0.0.1 school.test</span> to your /etc/hosts file, add{' '}
+          <span className="font-mono">school.test</span> below, then click Verify. Once verified, open{' '}
+          <span className="font-mono">http://school.test:5173</span> in your browser.
+        </Alert>
+      )}
       {error && <Alert>{errorMessage('A domain action failed. Try again.')}</Alert>}
       {notice && <Alert tone="success">{notice}</Alert>}
 
@@ -275,8 +285,9 @@ export function DomainsTab({ schoolId }: { schoolId: string }) {
         </div>
 
         <p className="mt-lg font-body text-body-sm text-on-surface-variant">
-          Wildcard DNS and TLS certificate automation for custom domains will be documented in
-          Phase 8 (deployment).
+          {isLocalDev
+            ? 'Built-in addresses like demo.localhost work without any hosts-file entry because browsers resolve *.localhost automatically. Custom domains on local dev use /etc/hosts over HTTP.'
+            : 'In production, point your custom domain with a CNAME to your school subdomain. HTTPS certificates for custom domains are handled at your reverse proxy or edge (for example Cloudflare for SaaS or Caddy) — see docs/DEPLOYMENT.md.'}
         </p>
       </section>
     </div>

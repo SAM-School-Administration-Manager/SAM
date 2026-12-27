@@ -136,7 +136,7 @@ export const BLOCK_FIELDS: Record<SiteBlockType, BlockField[]> = {
     { key: 'primaryHref', label: 'Primary button link', kind: 'url', hint: urlHint },
     { key: 'secondaryLabel', label: 'Secondary button label', kind: 'text', maxLength: 60 },
     { key: 'secondaryHref', label: 'Secondary button link', kind: 'url', hint: urlHint },
-    { key: 'imageUrl', label: 'Image URL', kind: 'image', hint: urlHint },
+    { key: 'imageUrl', label: 'Image', kind: 'image' },
     { key: 'imageAlt', label: 'Image description', kind: 'text', maxLength: 160 },
     alignmentField,
   ],
@@ -146,7 +146,7 @@ export const BLOCK_FIELDS: Record<SiteBlockType, BlockField[]> = {
     alignmentField,
   ],
   image: [
-    { key: 'imageUrl', label: 'Image URL', kind: 'image', hint: urlHint },
+    { key: 'imageUrl', label: 'Image', kind: 'image' },
     { key: 'alt', label: 'Alternative text', kind: 'text', maxLength: 160 },
     { key: 'caption', label: 'Caption', kind: 'text', maxLength: 300 },
     alignmentField,
@@ -154,7 +154,7 @@ export const BLOCK_FIELDS: Record<SiteBlockType, BlockField[]> = {
   imageText: [
     { key: 'heading', label: 'Heading', kind: 'text', maxLength: 160 },
     { key: 'body', label: 'Body', kind: 'textarea', maxLength: 5000 },
-    { key: 'imageUrl', label: 'Image URL', kind: 'image', hint: urlHint },
+    { key: 'imageUrl', label: 'Image', kind: 'image' },
     { key: 'imageAlt', label: 'Image description', kind: 'text', maxLength: 160 },
     {
       key: 'imagePosition',
@@ -294,7 +294,7 @@ export function validateBlockFields(type: SiteBlockType, config: SiteBlockConfig
         (field.kind === 'url' || field.kind === 'image') &&
         !isSafeSiteUrl(raw.trim())
       ) {
-        issues.push(`${field.label}: ${urlHint}`)
+        issues.push(field.kind === 'image' ? `${field.label}: enter a valid image URL` : `${field.label}: ${urlHint}`)
       }
       if (field.kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())) {
         issues.push(`${field.label} must be a valid email address`)

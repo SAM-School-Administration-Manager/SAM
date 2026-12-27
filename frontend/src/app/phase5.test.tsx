@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -29,7 +29,9 @@ vi.mock('../lib/host', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../lib/host')>()
   return {
     ...actual,
+    currentHostname: (override?: string) => override ?? hostState.hostname,
     currentHost: (override?: string) => override ?? `${hostState.hostname}:5173`,
+    isCustomDomainHost: (override?: string) => actual.isCustomDomainHost(override ?? hostState.hostname),
   }
 })
 
@@ -769,5 +771,348 @@ describe('phase 5 — public school site and website builder', () => {
           request.path === '/api/schools/school-1/domains/domain-1',
       ),
     ).toBe(true)
+  })
+
+  it('uploads a hero image from file picker, previews it and saves it to the block', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const state = {
+      pages: [makePage()],
+      blocks: [makeBlock()],
+      settings: { ...defaultSettings },
+      domains: [] as DomainInfo[],
+    }
+    const requests = installFetch(adminHandler(state))
+    const browser = userEvent.setup()
+
+    renderAt('/admin/website')
+    expect(await screen.findByLabelText('Image URL')).toBeInTheDocument()
+
+    const photo = new File(['png-bytes'], 'campus.png', { type: 'image/png' })
+    await browser.upload(screen.getByLabelText('Upload image', { selector: 'input' }), photo)
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Image preview')).toHaveAttribute(
+        'src',
+        'http://localhost:5000/uploads/site/logo.png',
+      )
+    })
+    expect(screen.getByLabelText('Image URL')).toHaveValue(
+      'http://localhost:5000/uploads/site/logo.png',
+    )
+
+    await browser.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument()
+    const patch = requests.find(
+      (request) =>
+        request.method === 'PATCH' &&
+        request.path === '/api/schools/school-1/site/blocks/block-1',
+    )
+    expect(patch?.body).toMatchObject({
+      config: { imageUrl: 'http://localhost:5000/uploads/site/logo.png' },
+    })
+
+    await browser.click(screen.getByRole('button', { name: 'Remove image' }))
+    expect(screen.getByLabelText('Image URL')).toHaveValue('')
+  })
+
+  it('uploads an image dropped onto the dropzone and rejects non-image files without uploading', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const state = {
+      pages: [makePage()],
+      blocks: [makeBlock()],
+      settings: { ...defaultSettings },
+      domains: [] as DomainInfo[],
+    }
+    const requests = installFetch(adminHandler(state))
+
+    renderAt('/admin/website')
+    expect(await screen.findByText('Drag & drop an image here, or click to browse')).toBeInTheDocument()
+
+    const svg = new File(['<svg/>'], 'logo.svg', { type: 'image/svg+xml' })
+    fireEvent.drop(screen.getByText('Drag & drop an image here, or click to browse'), {
+      dataTransfer: { files: [svg] },
+    })
+    expect(await screen.findByRole('alert')).toHaveTextContent(/JPG, PNG, WebP and GIF/)
+    expect(requests.some((request) => request.path === '/api/uploads')).toBe(false)
+
+    const jpg = new File(['jpg-bytes'], 'hall.jpg', { type: 'image/jpeg' })
+    fireEvent.drop(screen.getByText('Drag & drop an image here, or click to browse'), {
+      dataTransfer: { files: [jpg] },
+    })
+
+    await waitFor(() => {
+      expect(screen.getByAltText('Image preview')).toHaveAttribute(
+        'src',
+        'http://localhost:5000/uploads/site/logo.png',
+      )
+    })
+    expect(requests.filter((request) => request.path === '/api/uploads')).toHaveLength(1)
+  })
+
+  it('uploads multiple gallery photos at once and saves them in the block', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const state = {
+      pages: [makePage()],
+      blocks: [makeBlock()],
+      settings: { ...defaultSettings },
+      domains: [] as DomainInfo[],
+    }
+    const baseHandler = adminHandler(state)
+    const requests = installFetch((request) => {
+      if (request.path.endsWith('/uploads') && request.method === 'POST') {
+        const file = (request.body as FormData).get('file') as File
+        return jsonResponse(
+          {
+            file: {
+              url: `http://localhost:5000/uploads/site/${file.name}`,
+              key: `site/${file.name}`,
+              size: file.size,
+              mimeType: file.type,
+            },
+          },
+          201,
+        )
+      }
+      return baseHandler(request)
+    })
+    const browser = userEvent.setup()
+
+    renderAt('/admin/website')
+    expect(
+      await screen.findByRole('button', { name: '+ Gallery' }),
+    ).toBeInTheDocument()
+    await browser.click(screen.getByRole('button', { name: '+ Gallery' }))
+    expect(await screen.findByLabelText('Upload gallery images')).toBeInTheDocument()
+
+    const photos = [
+      new File(['a'], 'sports-day.jpg', { type: 'image/jpeg' }),
+      new File(['b'], 'choir-night.png', { type: 'image/png' }),
+    ]
+    await browser.upload(screen.getByLabelText('Upload gallery images'), photos)
+
+    await waitFor(() => {
+      expect(screen.getAllByLabelText('Alternative text')).toHaveLength(2)
+    })
+    const altInputs = screen.getAllByLabelText('Alternative text')
+    expect(altInputs[0]).toHaveValue('sports day')
+    expect(altInputs[1]).toHaveValue('choir night')
+
+    await browser.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument()
+
+    const created = requests.find(
+      (request) =>
+        request.method === 'POST' &&
+        request.path === '/api/schools/school-1/site/pages/page-1/blocks' &&
+        (request.body as { type?: string }).type === 'gallery',
+    )
+    expect(created?.body).toMatchObject({
+      type: 'gallery',
+      config: {
+        images: [
+          { url: 'http://localhost:5000/uploads/site/sports-day.jpg', alt: 'sports day' },
+          { url: 'http://localhost:5000/uploads/site/choir-night.png', alt: 'choir night' },
+        ],
+      },
+    })
+  })
+
+  it('renders the school public site (home, pages and login) on a custom domain host', async () => {
+    hostState.hostname = 'www.demo-school.test'
+
+    const requests = installFetch((request) => {
+      if (request.path === '/api/public/school') {
+        expect(request.url).toContain(encodeURIComponent('www.demo-school.test:5173'))
+        return jsonResponse(publicSchool)
+      }
+      if (request.path === '/api/public/sites/demo/pages/home') {
+        return jsonResponse({
+          school: publicSchool.school,
+          page: {
+            id: 'page-home',
+            slug: 'home',
+            title: 'Home',
+            isHome: true,
+            seoTitle: null,
+            seoDescription: null,
+            updatedAt: '2026-12-26T00:00:00.000Z',
+            blocks: [
+              {
+                id: 'b1',
+                type: 'hero',
+                order: 0,
+                config: { heading: 'Welcome to Demo on custom domain' },
+              },
+            ],
+          },
+        })
+      }
+      if (request.path === '/api/public/sites/demo/pages/about') {
+        return jsonResponse({
+          school: publicSchool.school,
+          page: {
+            id: 'page-about',
+            slug: 'about',
+            title: 'About',
+            isHome: false,
+            seoTitle: null,
+            seoDescription: null,
+            updatedAt: '2026-12-26T00:00:00.000Z',
+            blocks: [
+              {
+                id: 'b-about',
+                type: 'richText',
+                order: 0,
+                config: { heading: 'About our school on custom domain', body: 'History and values.' },
+              },
+            ],
+          },
+        })
+      }
+      if (request.path === '/api/public/sites/demo/announcements') {
+        return jsonResponse({ announcements: [] })
+      }
+      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
+    })
+
+    const home = renderAt('/')
+    expect(
+      await screen.findByRole('heading', { name: 'Welcome to Demo on custom domain' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /give your school a digital home/i }),
+    ).toBeNull()
+    expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about')
+    home.unmount()
+
+    const about = renderAt('/about')
+    expect(
+      await screen.findByRole('heading', { name: 'About our school on custom domain' }),
+    ).toBeInTheDocument()
+    about.unmount()
+
+    renderAt('/login')
+    expect(await screen.findByLabelText('Admission number')).toBeInTheDocument()
+    expect(requests.length).toBeGreaterThan(0)
+  })
+
+  it('shows school site unavailable instead of the marketing page on an unverified custom domain', async () => {
+    hostState.hostname = 'unverified-school.test'
+    installFetch((request) => {
+      if (request.path === '/api/public/school') {
+        return jsonResponse({ error: { code: 'SCHOOL_NOT_FOUND', message: 'School site not found' } }, 404)
+      }
+      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
+    })
+
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'School site unavailable' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('heading', { name: /give your school a digital home/i }),
+    ).toBeNull()
+  })
+
+  it('keeps an uploaded block image when saving page settings or switching tabs, then saves it to the block', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const state = {
+      pages: [makePage()],
+      blocks: [makeBlock()],
+      settings: { ...defaultSettings },
+      domains: [] as DomainInfo[],
+    }
+    const requests = installFetch(adminHandler(state))
+    const browser = userEvent.setup()
+
+    renderAt('/admin/website')
+    expect(await screen.findByLabelText('Image URL')).toBeInTheDocument()
+
+    const photo = new File(['png-bytes'], 'assembly.png', { type: 'image/png' })
+    await browser.upload(screen.getByLabelText('Upload image', { selector: 'input' }), photo)
+    await waitFor(() => {
+      expect(screen.getByLabelText('Image URL')).toHaveValue(
+        'http://localhost:5000/uploads/site/logo.png',
+      )
+    })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    // 1. Saving page-level settings must NOT wipe unsaved block image edits.
+    await browser.click(screen.getByRole('button', { name: 'Save page settings' }))
+    expect(await screen.findByText('Page settings saved.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Image URL')).toHaveValue(
+      'http://localhost:5000/uploads/site/logo.png',
+    )
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    // 2. Switching to another website tab and back must NOT discard the draft.
+    await browser.click(screen.getByRole('tab', { name: 'Domains' }))
+    expect(
+      await screen.findByRole('heading', { name: 'Your built-in school address' }),
+    ).toBeInTheDocument()
+    await browser.click(screen.getByRole('tab', { name: 'Pages & blocks' }))
+    expect(await screen.findByLabelText('Image URL')).toHaveValue(
+      'http://localhost:5000/uploads/site/logo.png',
+    )
+
+    // 3. Saving the draft now persists the image into the block.
+    await browser.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.queryByText('Unsaved changes')).toBeNull()
+    })
+    const blockPatch = requests.find(
+      (request) =>
+        request.method === 'PATCH' &&
+        request.path === '/api/schools/school-1/site/blocks/block-1',
+    )
+    expect(blockPatch?.body).toMatchObject({
+      config: { imageUrl: 'http://localhost:5000/uploads/site/logo.png' },
+    })
+  })
+
+  it('saves a newly added block once and updates it via PATCH on subsequent saves', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const state = {
+      pages: [makePage()],
+      blocks: [makeBlock()],
+      settings: { ...defaultSettings },
+      domains: [] as DomainInfo[],
+    }
+    const requests = installFetch(adminHandler(state))
+    const browser = userEvent.setup()
+
+    renderAt('/admin/website')
+    expect(await screen.findByRole('button', { name: '+ Image' })).toBeInTheDocument()
+    await browser.click(screen.getByRole('button', { name: '+ Image' }))
+
+    const photo = new File(['png-bytes'], 'library.png', { type: 'image/png' })
+    await browser.upload(screen.getByLabelText('Upload image', { selector: 'input' }), photo)
+    await waitFor(() => {
+      expect(screen.getByLabelText('Image URL')).toHaveValue(
+        'http://localhost:5000/uploads/site/logo.png',
+      )
+    })
+
+    await browser.click(screen.getByRole('button', { name: 'Save draft' }))
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument()
+
+    await browser.clear(screen.getByLabelText('Caption'))
+    await browser.type(screen.getByLabelText('Caption'), 'Our new library')
+    await browser.click(screen.getByRole('button', { name: 'Save draft' }))
+
+    await waitFor(() => {
+      expect(
+        requests.some(
+          (request) =>
+            request.method === 'PATCH' &&
+            request.path === '/api/schools/school-1/site/blocks/block-new',
+        ),
+      ).toBe(true)
+    })
+    const createCalls = requests.filter(
+      (request) =>
+        request.method === 'POST' &&
+        request.path === '/api/schools/school-1/site/pages/page-1/blocks',
+    )
+    expect(createCalls).toHaveLength(1)
   })
 })

@@ -1,7 +1,7 @@
 import type { Domain } from '@prisma/client'
 import { env } from '../../config/env.js'
 import { recordAudit } from '../../lib/audit.js'
-import { lookupA, lookupCname } from '../../lib/dns.js'
+import { lookupA, lookupCname, lookupSystemA } from '../../lib/dns.js'
 import { AppError } from '../../lib/errors.js'
 import { prisma } from '../../lib/prisma.js'
 import { assertPlanFeature } from '../billing/limits.service.js'
@@ -44,6 +44,22 @@ export function buildDomainInstructions(
 ): DomainInstructions {
   const cnameTarget = cnameTargetFor(schoolSlug)
   const aTarget = configuredATarget()
+
+  if (baseDomain() === 'localhost') {
+    return {
+      hostname,
+      cnameTarget,
+      aTarget,
+      records: [{ type: 'A', name: hostname, value: '127.0.0.1' }],
+      instructions: [
+        `Local development: ${hostname} does not need to exist on public DNS.`,
+        `Add this line to /etc/hosts (Windows: C:\\Windows\\System32\\drivers\\etc\\hosts): 127.0.0.1 ${hostname}`,
+        'Click Verify — in development, SAM also checks your computer\'s local hosts file (production checks public DNS only).',
+        `Once verified, open http://${hostname}:5173 (or your frontend dev server port).`,
+      ],
+    }
+  }
+
   const records: DomainInstructions['records'] = [
     { type: 'CNAME', name: hostname, value: cnameTarget },
   ]
@@ -96,7 +112,7 @@ async function checkDomainDns(
 ): Promise<DomainVerification> {
   const checkedAt = new Date().toISOString()
   const cnameRecords = await safeDnsLookup(lookupCname, hostname)
-  const aRecords = await safeDnsLookup(lookupA, hostname)
+  let aRecords = await safeDnsLookup(lookupA, hostname)
   const expectedCname = cnameTarget.toLowerCase().replace(/\.+$/g, '')
 
   if (cnameRecords.includes(expectedCname)) {
@@ -110,11 +126,19 @@ async function checkDomainDns(
     }
   }
 
+  if (env.NODE_ENV === 'development') {
+    const systemARecords = await safeDnsLookup(lookupSystemA, hostname)
+    aRecords = Array.from(new Set([...aRecords, ...systemARecords]))
+  }
+
   if (aRecords.length > 0) {
-    const expectedIps = aTarget
+    let expectedIps = aTarget
       ? [aTarget]
       : await safeDnsLookup(lookupA, baseDomain())
-    if (aRecords.some((ip) => expectedIps.includes(ip))) {
+    if (!aTarget && expectedIps.length === 0 && env.NODE_ENV === 'development') {
+      expectedIps = await safeDnsLookup(lookupSystemA, baseDomain())
+    }
+    if (expectedIps.length > 0 && aRecords.some((ip) => expectedIps.includes(ip))) {
       return {
         verified: true,
         method: 'A',

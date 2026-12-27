@@ -12,6 +12,7 @@ import { BillingCallbackPage } from '../pages/admin/BillingCallbackPage'
 import { BillingPage } from '../pages/admin/BillingPage'
 import { FeesPage } from '../pages/admin/FeesPage'
 import { AdminResultsPage } from '../pages/admin/ResultsPage'
+import { AdminChannelsPage } from '../pages/admin/ChannelsPage'
 import { SettingsPage } from '../pages/admin/SettingsPage'
 import { StaffPage } from '../pages/admin/StaffPage'
 import { StudentsPage } from '../pages/admin/StudentsPage'
@@ -46,6 +47,7 @@ import { StudentResultsPage } from '../pages/student/StudentResultsPage'
 import { StudentTimetablePage } from '../pages/student/StudentTimetablePage'
 import { StudentOnboardingChannelPage } from '../pages/student/StudentOnboardingChannelPage'
 import { StudentOnboardingPasswordPage } from '../pages/student/StudentOnboardingPasswordPage'
+import { isCustomDomainHost } from '../lib/host'
 import { currentSchoolSlug } from '../lib/slug'
 import {
   RedirectIfAuthenticated,
@@ -58,10 +60,11 @@ import {
 
 export function AppRoutes() {
   const schoolSlug = currentSchoolSlug()
+  const isSchoolSiteHost = Boolean(schoolSlug) || isCustomDomainHost()
 
   return (
     <Routes>
-      {schoolSlug ? (
+      {isSchoolSiteHost ? (
         <Route element={<PublicSiteLayout />}>
           <Route index element={<PublicSitePage />} />
           <Route path=":pageSlug" element={<PublicSitePage />} />
@@ -111,6 +114,7 @@ export function AppRoutes() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="channels" element={<AdminChannelsPage />} />
         <Route path="academics" element={<AcademicsPage />} />
         <Route path="students" element={<StudentsPage />} />
         <Route path="staff" element={<StaffPage />} />

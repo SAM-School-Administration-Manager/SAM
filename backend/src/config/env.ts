@@ -54,6 +54,7 @@ const envSchema = z.object({
   S3_SIGNED_URL_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
   RATE_LIMIT_ENABLED: z.enum(['true', 'false']).optional(),
   RATE_LIMIT_AUTH_MAX: z.coerce.number().int().positive().default(20),
+  RATE_LIMIT_AUTH_IP_MAX: z.coerce.number().int().positive().default(300),
   RATE_LIMIT_AUTH_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_OTP_MAX: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_OTP_WINDOW_MS: z.coerce.number().int().positive().default(10 * 60 * 1000),
