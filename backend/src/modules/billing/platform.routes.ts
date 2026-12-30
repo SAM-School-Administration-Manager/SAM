@@ -4,7 +4,6 @@ import { validateBody, validateQuery } from '../../middleware/validate.js'
 import { listPlatformBillingInvoicesQuerySchema } from '../platform/platform.schemas.js'
 import {
   compSubscriptionSchema,
-  extendTrialSchema,
   markInvoicePaidSchema,
   updatePricingSchema,
 } from './billing.schemas.js'
@@ -43,19 +42,6 @@ platformRouter.post(
       String(req.params.invoiceId),
       req.authUser!.id,
       req.body,
-    )
-    res.status(200).json(result)
-  },
-)
-
-platformRouter.post(
-  '/schools/:schoolId/billing/extend-trial',
-  validateBody(extendTrialSchema),
-  async (req, res) => {
-    const result = await billingService.extendTrial(
-      String(req.params.schoolId),
-      req.authUser!.id,
-      req.body.days,
     )
     res.status(200).json(result)
   },

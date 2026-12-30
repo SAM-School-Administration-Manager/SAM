@@ -4,14 +4,11 @@ import { prisma } from '../../lib/prisma.js'
 export type Db = PrismaClient | Prisma.TransactionClient
 
 /**
- * PLACEHOLDER PRICING — the owner will provide exact plan prices, student limits
- * and SMS allowances. These values exist only so the billing flows can be built
- * and tested end to end. Update via the seeded `Plan` rows (or replace here)
- * once final numbers are confirmed. Do not treat them as commercial pricing.
+ * PLACEHOLDER INTERNAL PLAN ROWS — the public product now uses pay-per-module
+ * pricing (see billing.modules.ts). These plan rows remain as internal billing
+ * scaffolding for student caps, invoices and legacy paid-plan enforcement
+ * until the final module-billing schema and limits are confirmed.
  */
-export const PLACEHOLDER_PRICING_NOTE =
-  'Pricing shown is placeholder pricing awaiting final plan configuration.'
-
 export const DEFAULT_PLAN_SEEDS = [
   {
     code: 'free',
@@ -110,9 +107,15 @@ export async function ensureDefaultPlans(db: Db = prisma): Promise<Record<string
   return Object.fromEntries(plans.map((plan) => [plan.code, plan]))
 }
 
-export async function getStarterPlan(db: Db = prisma): Promise<Plan> {
+export function isFreePlan(
+  plan: Pick<Plan, 'pricePerTerm' | 'pricePerYear' | 'isCustomPricing'>,
+): boolean {
+  return !plan.isCustomPricing && plan.pricePerTerm === 0 && plan.pricePerYear === 0
+}
+
+export async function getCorePlan(db: Db = prisma): Promise<Plan> {
   const plans = await ensureDefaultPlans(db)
-  return plans.starter!
+  return plans.free!
 }
 
 export function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
@@ -171,11 +174,3 @@ export function serializePlan(plan: Plan): PlanPublic {
   }
 }
 
-export async function listPublicPlans(db: Db = prisma): Promise<PlanPublic[]> {
-  await ensureDefaultPlans(db)
-  const plans = await db.plan.findMany({
-    where: { isActive: true, isPublic: true },
-    orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
-  })
-  return plans.map(serializePlan)
-}

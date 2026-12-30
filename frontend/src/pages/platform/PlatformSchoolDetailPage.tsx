@@ -48,7 +48,6 @@ export function PlatformSchoolDetailPage() {
   const [showSuspend, setShowSuspend] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
   const [suspendError, setSuspendError] = useState<string | null>(null)
-  const [extendDays, setExtendDays] = useState('14')
   const [compMonths, setCompMonths] = useState('1')
   const [discountPercent, setDiscountPercent] = useState('')
   const [customPricePerTerm, setCustomPricePerTerm] = useState('')
@@ -149,21 +148,6 @@ export function PlatformSchoolDetailPage() {
     },
   })
 
-  const extendTrialMutation = useMutation({
-    mutationFn: (days: number) =>
-      apiFetch<PlatformSubscriptionResponse>(
-        `/platform/schools/${schoolId}/billing/extend-trial`,
-        { method: 'POST', body: { days } },
-      ),
-    onSuccess: (response) => {
-      applyUpdatedSubscription(response)
-      toast.success('Trial extended.')
-    },
-    onError: (error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Could not extend trial.')
-    },
-  })
-
   const compMutation = useMutation({
     mutationFn: (months: number) =>
       apiFetch<PlatformSubscriptionResponse>(`/platform/schools/${schoolId}/billing/comp`, {
@@ -253,16 +237,6 @@ export function PlatformSchoolDetailPage() {
   const status = (subscription?.effectiveStatus ??
     subscription?.status ??
     null) as SubscriptionStatus | null
-
-  function handleExtendTrial(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const days = Number(extendDays)
-    if (!Number.isFinite(days) || days <= 0) {
-      toast.error('Enter a positive number of days.')
-      return
-    }
-    extendTrialMutation.mutate(Math.round(days))
-  }
 
   function handleComp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -429,10 +403,11 @@ export function PlatformSchoolDetailPage() {
               id="school-subscription-heading"
               className="font-title text-title-lg text-on-surface"
             >
-              Subscription &amp; plan
+              Workspace &amp; billing
             </h2>
             <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-              Manual billing controls for pilot schools and bank-transfer reconciliation.
+              New schools start on the active free core workspace. Manual billing controls remain
+              for legacy paid plans and bank-transfer reconciliation.
             </p>
           </div>
           {status && (
@@ -444,7 +419,7 @@ export function PlatformSchoolDetailPage() {
           )}
         </div>
 
-        <dl className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-md grid grid-cols-1 gap-md sm:grid-cols-3">
           <div>
             <dt className="font-label text-label-sm uppercase text-on-surface-variant">Plan</dt>
             <dd className="mt-[2px] font-label text-label-md text-on-surface">
@@ -458,18 +433,12 @@ export function PlatformSchoolDetailPage() {
           </div>
           <div>
             <dt className="font-label text-label-sm uppercase text-on-surface-variant">
-              Current period ends
+              {plan?.code === 'free' ? 'Renewal' : 'Current period ends'}
             </dt>
             <dd className="mt-[2px] font-body text-body-md text-on-surface">
-              {formatDateOnly(subscription?.currentPeriodEnd)}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-label text-label-sm uppercase text-on-surface-variant">
-              Trial ends
-            </dt>
-            <dd className="mt-[2px] font-body text-body-md text-on-surface">
-              {formatDateOnly(subscription?.trialEndsAt)}
+              {plan?.code === 'free'
+                ? 'Not required (free core workspace)'
+                : formatDateOnly(subscription?.currentPeriodEnd)}
             </dd>
           </div>
           <div>
@@ -510,47 +479,12 @@ export function PlatformSchoolDetailPage() {
 
         <div className="mt-lg grid grid-cols-1 gap-lg lg:grid-cols-2">
           <form
-            onSubmit={handleExtendTrial}
-            className="rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md"
-          >
-            <h3 className="font-title text-title-md text-on-surface">Extend trial</h3>
-            <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-              Add more trial days before the subscription needs a paid plan.
-            </p>
-            <div className="mt-md flex flex-wrap items-end gap-sm">
-              <div className="flex min-w-[10rem] flex-1 flex-col gap-xs">
-                <label
-                  htmlFor="extend-trial-days"
-                  className="font-label text-label-md text-on-surface"
-                >
-                  Extend trial (days)
-                </label>
-                <input
-                  id="extend-trial-days"
-                  type="number"
-                  min={1}
-                  value={extendDays}
-                  onChange={(event) => setExtendDays(event.target.value)}
-                  className={platformInputClass}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={extendTrialMutation.isPending}
-                className={platformSecondaryButtonClass}
-              >
-                {extendTrialMutation.isPending ? 'Extending…' : 'Extend trial'}
-              </button>
-            </div>
-          </form>
-
-          <form
             onSubmit={handleComp}
             className="rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md"
           >
             <h3 className="font-title text-title-md text-on-surface">Comp subscription</h3>
             <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-              Grant complimentary access for a number of months.
+              Grant complimentary access for a number of months on a legacy paid plan.
             </p>
             <div className="mt-md flex flex-wrap items-end gap-sm">
               <div className="flex min-w-[10rem] flex-1 flex-col gap-xs">

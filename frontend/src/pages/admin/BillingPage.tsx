@@ -26,10 +26,10 @@ export function BillingPage() {
       <div>
         <p className="font-label text-label-sm uppercase text-accent">Account</p>
         <h1 className="mt-xs font-headline text-headline-lg-mobile text-on-surface md:text-headline-md">
-          Billing &amp; plan
+          Billing &amp; modules
         </h1>
         <p className="mt-xs font-body text-body-md text-on-surface-variant">
-          Manage your school&apos;s subscription, student limit, renewal invoices and receipts.
+          View your active workspace, module pricing, student limit and invoices.
         </p>
       </div>
 
@@ -75,7 +75,7 @@ export function BillingPage() {
 
           <StatusCard schoolId={schoolId} summary={billingQuery.data} />
           <UsageCard usage={billingQuery.data.usage} />
-          <PlansPanel schoolId={schoolId} summary={billingQuery.data} />
+          <PlansPanel summary={billingQuery.data} />
           <InvoicesPanel
             schoolId={schoolId}
             schoolName={activeSchool.name}

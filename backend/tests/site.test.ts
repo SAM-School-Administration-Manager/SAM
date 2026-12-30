@@ -51,6 +51,14 @@ function auth(token: string) {
   return { Authorization: `Bearer ${token}` }
 }
 
+async function enableCustomDomains(admin: AdminSession) {
+  const starter = await testPrisma.plan.findUniqueOrThrow({ where: { code: 'starter' } })
+  await testPrisma.subscription.update({
+    where: { schoolId: admin.activeSchool.id },
+    data: { planId: starter.id },
+  })
+}
+
 const pngBuffer = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c6300010000050001',
   'hex',
@@ -262,6 +270,7 @@ describe('Phase 5 — public site, page builder and domains', () => {
 
   it('resolves custom verified domains and hides unverified/suspended hosts', async () => {
     const admin = await signup()
+    await enableCustomDomains(admin)
     const pending = await request(app)
       .post(`/api/schools/${admin.activeSchool.id}/domains`)
       .set(auth(admin.accessToken))
@@ -301,6 +310,7 @@ describe('Phase 5 — public site, page builder and domains', () => {
 
   it('validates custom domain additions and supports A-record verification and deletion', async () => {
     const admin = await signup()
+    await enableCustomDomains(admin)
     const base = `/api/schools/${admin.activeSchool.id}/domains`
 
     const platformDomain = await request(app)
@@ -346,6 +356,7 @@ describe('Phase 5 — public site, page builder and domains', () => {
 
   it('only uses the OS hosts resolver for domain verification in development', async () => {
     const admin = await signup('hosts-admin@example.com', 'Hosts Test School')
+    await enableCustomDomains(admin)
     const base = `/api/schools/${admin.activeSchool.id}/domains`
     const added = await request(app)
       .post(base)

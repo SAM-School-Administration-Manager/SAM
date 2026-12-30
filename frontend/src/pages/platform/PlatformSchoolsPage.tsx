@@ -12,7 +12,6 @@ import type {
   PlatformCreateSchoolResponse,
   PlatformSchoolSummary,
   PlatformSchoolsResponse,
-  PublicPlansResponse,
   SubscriptionStatus,
 } from '../../lib/types'
 import {
@@ -42,7 +41,6 @@ const initialForm = {
   adminName: '',
   adminEmail: '',
   adminPassword: '',
-  planCode: '',
 }
 
 export function PlatformSchoolsPage() {
@@ -71,12 +69,6 @@ export function PlatformSchoolsPage() {
       params.set('pageSize', String(PAGE_SIZE))
       return apiFetch<PlatformSchoolsResponse>(`/platform/schools?${params.toString()}`)
     },
-  })
-
-  const plansQuery = useQuery({
-    queryKey: ['public-plans'],
-    queryFn: () => apiFetch<PublicPlansResponse>('/public/plans', { auth: false }),
-    enabled: showCreate,
   })
 
   const createMutation = useMutation({
@@ -246,8 +238,8 @@ export function PlatformSchoolsPage() {
             Add school
           </h2>
           <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-            Create a school workspace and its first admin account. Leave the password blank to
-            generate one.
+            Create a school workspace and its first admin account. New schools start on the active
+            free core workspace. Leave the password blank to generate one.
           </p>
           <form
             noValidate
@@ -261,7 +253,6 @@ export function PlatformSchoolsPage() {
               }
               if (form.slug.trim()) input.slug = form.slug.trim()
               if (form.adminPassword.trim()) input.adminPassword = form.adminPassword
-              if (form.planCode) input.planCode = form.planCode
               createMutation.mutate(input)
             }}
           >
@@ -321,30 +312,13 @@ export function PlatformSchoolsPage() {
                 )}
               </div>
               <div className="flex flex-col gap-xs">
-                <label htmlFor="create-plan" className="font-label text-label-md text-on-surface">
-                  Plan
-                </label>
-                <select
-                  id="create-plan"
-                  value={form.planCode}
-                  onChange={(event) => setForm({ ...form, planCode: event.target.value })}
-                  className={platformInputClass}
-                >
-                  <option value="">Default trial (no plan)</option>
-                  {(plansQuery.data?.plans ?? [])
-                    .slice()
-                    .sort((a, b) => a.sortOrder - b.sortOrder)
-                    .map((plan) => (
-                      <option key={plan.code} value={plan.code}>
-                        {plan.name} ({plan.code})
-                      </option>
-                    ))}
-                </select>
-                {plansQuery.isError && (
-                  <p className="font-body text-body-sm text-on-surface-variant">
-                    Could not load plans; the school will start on the default trial.
-                  </p>
-                )}
+                <span className="font-label text-label-md text-on-surface">Workspace</span>
+                <div className="flex h-12 items-center rounded-xl border border-outline-variant bg-surface-container-low px-md font-body text-body-sm text-on-surface-variant">
+                  Active free core workspace
+                </div>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  New schools start free. Modules and add-on pricing are managed from billing.
+                </p>
               </div>
             </div>
             <div className="flex justify-end gap-sm">

@@ -60,7 +60,7 @@ function installMockFetch(populated: boolean) {
       if (url.endsWith('/schools/school-1/billing')) {
         return jsonResponse({
           plan: { name: 'Starter' },
-          subscription: { status: populated ? 'ACTIVE' : 'TRIAL' },
+          subscription: { status: 'ACTIVE' },
           usage: { activeStudents: populated ? 25 : 0 },
         })
       }

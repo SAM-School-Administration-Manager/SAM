@@ -141,7 +141,7 @@ describe('Phase 8 — platform super-admin', () => {
     expect(manualSchool.modules).toMatchObject({ admissions: false, timetable: false, results: false })
   })
 
-  it('creates schools manually with generated or explicit credentials, plan and audit', async () => {
+  it('creates schools manually with generated or explicit credentials, free workspace and audit', async () => {
     const platform = await createPlatformAdmin()
 
     const generated = await request(app)
@@ -170,11 +170,11 @@ describe('Phase 8 — platform super-admin', () => {
       where: { schoolId: generatedSchoolId },
       include: { plan: true },
     })
-    expect(subscription).toMatchObject({ status: 'TRIAL', billingCycle: 'TERM' })
-    expect(subscription.plan.code).toBe('starter')
-    const trialDays = (subscription.trialEndsAt!.getTime() - Date.now()) / DAY_MS
-    expect(trialDays).toBeGreaterThan(13.9)
-    expect(trialDays).toBeLessThanOrEqual(14.01)
+    expect(subscription).toMatchObject({ status: 'ACTIVE', billingCycle: 'TERM' })
+    expect(subscription.plan.code).toBe('free')
+    const workspaceDays = (subscription.currentPeriodEnd.getTime() - Date.now()) / DAY_MS
+    expect(workspaceDays).toBeGreaterThan(364.9)
+    expect(workspaceDays).toBeLessThanOrEqual(365.01)
 
     const membership = await testPrisma.membership.findFirstOrThrow({
       where: { userId: generated.body.admin.id, schoolId: generatedSchoolId },
@@ -193,8 +193,8 @@ describe('Phase 8 — platform super-admin', () => {
       metadata: {
         slug: 'bright-future-academy',
         adminEmail: 'admin1@example.com',
-        planCode: 'starter',
-        subscriptionStatus: 'TRIAL',
+        planCode: 'free',
+        subscriptionStatus: 'ACTIVE',
       },
     })
     expect(JSON.stringify(createdAudit!.metadata)).not.toContain(generated.body.initialPassword)
@@ -225,15 +225,15 @@ describe('Phase 8 — platform super-admin', () => {
       include: { plan: true },
     })
     expect(explicitSub.status).toBe('ACTIVE')
-    expect(explicitSub.plan.code).toBe('growth')
+    expect(explicitSub.plan.code).toBe('free')
     const activeDays = (explicitSub.currentPeriodEnd.getTime() - Date.now()) / DAY_MS
-    expect(activeDays).toBeGreaterThan(89.9)
-    expect(activeDays).toBeLessThanOrEqual(90.01)
+    expect(activeDays).toBeGreaterThan(364.9)
+    expect(activeDays).toBeLessThanOrEqual(365.01)
     const explicitAudit = await testPrisma.auditLog.findFirst({
       where: { schoolId: explicit.body.school.id, action: 'platform.school_created' },
     })
     expect(explicitAudit?.metadata).toMatchObject({
-      planCode: 'growth',
+      planCode: 'free',
       subscriptionStatus: 'ACTIVE',
     })
     const loginExplicit = await request(app).post('/api/auth/login').send({
@@ -264,18 +264,6 @@ describe('Phase 8 — platform super-admin', () => {
       })
     expect(duplicateSlug.status).toBe(409)
     expect(duplicateSlug.body.error.code).toBe('SLUG_TAKEN')
-
-    const badPlan = await request(app)
-      .post('/api/platform/schools')
-      .set(auth(platform.token))
-      .send({
-        name: 'Another School',
-        adminName: 'Admin Three',
-        adminEmail: 'admin3@example.com',
-        planCode: 'does-not-exist',
-      })
-    expect(badPlan.status).toBe(404)
-    expect(badPlan.body.error.code).toBe('PLAN_NOT_FOUND')
 
     const invalid = await request(app)
       .post('/api/platform/schools')
@@ -329,16 +317,16 @@ describe('Phase 8 — platform super-admin', () => {
       slug: alpha.activeSchool.slug,
       status: 'ACTIVE',
       adminEmails: ['alpha@example.com'],
-      plan: { code: 'starter', name: 'Starter' },
-      subscriptionStatus: 'TRIAL',
-      effectiveSubscriptionStatus: 'TRIAL',
+      plan: { code: 'free', name: 'Free' },
+      subscriptionStatus: 'ACTIVE',
+      effectiveSubscriptionStatus: 'ACTIVE',
       activeStudents: 1,
-      studentLimit: 150,
+      studentLimit: 30,
       domainCount: 1,
     })
     expect(searched.body.schools[0].createdAt).toEqual(expect.any(String))
     expect(searched.body.schools[0].currentPeriodEnd).toEqual(expect.any(String))
-    expect(searched.body.schools[0].trialEndsAt).toEqual(expect.any(String))
+    expect(searched.body.schools[0]).not.toHaveProperty('trialEndsAt')
 
     const page1 = await request(app)
       .get('/api/platform/schools?page=1&pageSize=1')
@@ -365,10 +353,10 @@ describe('Phase 8 — platform super-admin', () => {
       status: 'ACTIVE',
     })
     expect(detail.body.school.modules).toMatchObject({ results: true, fees: true })
-    expect(detail.body.subscription.status).toBe('TRIAL')
-    expect(detail.body.plan.code).toBe('starter')
+    expect(detail.body.subscription.status).toBe('ACTIVE')
+    expect(detail.body.plan.code).toBe('free')
     expect(detail.body.pendingPlan).toBeNull()
-    expect(detail.body.usage).toEqual({ activeStudents: 1, studentLimit: 150 })
+    expect(detail.body.usage).toEqual({ activeStudents: 1, studentLimit: 30 })
     expect(detail.body.domains).toHaveLength(1)
     expect(detail.body.domains[0]).toMatchObject({
       hostname: 'www.alpha.example',
@@ -517,6 +505,11 @@ describe('Phase 8 — platform super-admin', () => {
   it('lists and filters platform billing invoices while preserving existing billing controls', async () => {
     const platform = await createPlatformAdmin()
     const admin = await createAdmin()
+    const starterPlan = await testPrisma.plan.findUniqueOrThrow({ where: { code: 'starter' } })
+    await testPrisma.subscription.update({
+      where: { schoolId: admin.activeSchool.id },
+      data: { planId: starterPlan.id },
+    })
 
     const forbidden = await request(app)
       .get('/api/platform/billing/invoices')

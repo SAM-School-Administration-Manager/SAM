@@ -210,7 +210,7 @@ export async function signup(input: SignupInput) {
       })
 
       await createDefaultSitePages(tx, school.id, school.name)
-      await ensureSchoolSubscription(school.id, tx, new Date(), input.planCode)
+      await ensureSchoolSubscription(school.id, tx, new Date())
 
       await recordAudit(tx, {
         schoolId: school.id,

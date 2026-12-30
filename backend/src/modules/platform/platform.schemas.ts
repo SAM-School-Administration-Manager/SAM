@@ -40,7 +40,6 @@ export const createPlatformSchoolSchema = z.object({
     .max(100, 'Admin name is too long'),
   adminEmail: emailSchema,
   adminPassword: passwordSchema.optional(),
-  planCode: z.string().trim().min(1).max(60).optional(),
 })
 
 export type CreatePlatformSchoolInput = z.infer<typeof createPlatformSchoolSchema>

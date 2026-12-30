@@ -131,7 +131,6 @@ export function buildFeeReceiptTemplate(input: FeeReceiptTemplateInput): Rendere
 export type BillingReminderTemplateInput = {
   schoolName: string
   planName: string
-  isTrial: boolean
   daysLabel: string
   renewalDate: string
   amountText: string
@@ -150,7 +149,7 @@ export function buildBillingReminderTemplate(
     text: [
       `Hello,`,
       ``,
-      `${input.schoolName}'s ${input.planName} plan ${input.isTrial ? 'trial ends' : 'renews'} ${input.daysLabel} (${input.renewalDate}).`,
+      `${input.schoolName}'s ${input.planName} plan renews ${input.daysLabel} (${input.renewalDate}).`,
       `Amount due: ${input.amountText} (${input.cycle === 'ANNUAL' ? 'annual' : 'per term'}).`,
       ``,
       `Review and renew billing: ${input.billingUrl}`,

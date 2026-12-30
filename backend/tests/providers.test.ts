@@ -373,7 +373,6 @@ describe('Phase 8 — provider adapters and factories', () => {
     const reminder = buildBillingReminderTemplate({
       schoolName: 'Greenfield',
       planName: 'Starter',
-      isTrial: false,
       daysLabel: 'in 7 days',
       renewalDate: '2026-01-08',
       amountText: 'NGN 50,000',

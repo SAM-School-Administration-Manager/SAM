@@ -19,19 +19,17 @@ import { prisma } from '../../lib/prisma.js'
 import {
   asRecord,
   ensureDefaultPlans,
-  getStarterPlan,
-  listPublicPlans,
+  isFreePlan,
   normalizePlanFeatures,
-  PLACEHOLDER_PRICING_NOTE,
   serializePlan,
   type Db,
   type PlanPublic,
 } from './billing.plans.js'
+import { listModulePricing, PLACEHOLDER_PRICING_NOTE } from './billing.modules.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
 /** PLACEHOLDER DURATIONS — awaiting configurable academic/billing calendars. */
-export const TRIAL_DAYS = 14
 export const GRACE_DAYS = 7
 export const TERM_DAYS = 90
 export const ANNUAL_DAYS = 365
@@ -57,35 +55,29 @@ export function isSubscriptionReadOnly(subscription: { status: SubscriptionStatu
 }
 
 /**
- * Ensures a school has a subscription row. Existing schools created before
- * Phase 7 are backfilled additively as a 14-day TRIAL on the Starter plan.
+ * Ensures a school has a subscription row. New schools and existing schools
+ * created before billing support are backfilled as an active free core workspace.
  */
 export async function ensureSchoolSubscription(
   schoolId: string,
   db: Db = prisma,
   now: Date = new Date(),
-  planCode?: string,
 ): Promise<Subscription> {
   const existing = await db.subscription.findUnique({ where: { schoolId } })
   if (existing) return existing
 
   const plans = await ensureDefaultPlans(db)
-  const requested = planCode ? plans[planCode.trim().toLowerCase()] : undefined
-  const selected =
-    requested && requested.isActive && requested.isPublic && !requested.isCustomPricing
-      ? requested
-      : await getStarterPlan(db)
-  const trialEndsAt = addDays(now, TRIAL_DAYS)
+  const core = plans.free!
   try {
     return await db.subscription.create({
       data: {
         schoolId,
-        planId: selected.id,
-        status: 'TRIAL',
+        planId: core.id,
+        status: 'ACTIVE',
         billingCycle: 'TERM',
         currentPeriodStart: now,
-        currentPeriodEnd: trialEndsAt,
-        trialEndsAt,
+        currentPeriodEnd: addDays(now, ANNUAL_DAYS),
+        graceEndsAt: null,
       },
     })
   } catch (error) {
@@ -98,7 +90,7 @@ export async function ensureSchoolSubscription(
 
 /**
  * Applies time-based lifecycle transitions and persists them:
- * - TRIAL past trialEndsAt -> PAST_DUE with a 7-day grace window
+ * - The free core workspace never expires
  * - ACTIVE past currentPeriodEnd -> PAST_DUE with a 7-day grace window
  * - PAST_DUE past graceEndsAt -> GRACE (read-only)
  */
@@ -114,13 +106,12 @@ export async function syncSubscriptionState(
 
   let status: SubscriptionStatus = sub.status
   let graceEndsAt = sub.graceEndsAt
+  let pendingPlanId = sub.pendingPlanId
 
-  const trialAnchor = sub.trialEndsAt ?? sub.currentPeriodEnd
-  if (status === 'TRIAL') {
-    if (trialAnchor.getTime() < now.getTime()) {
-      status = 'PAST_DUE'
-      graceEndsAt = graceEndsAt ?? addDays(trialAnchor, GRACE_DAYS)
-    }
+  if (isFreePlan(sub.plan)) {
+    status = 'ACTIVE'
+    graceEndsAt = null
+    pendingPlanId = null
   } else if (status === 'ACTIVE') {
     if (sub.currentPeriodEnd.getTime() < now.getTime()) {
       status = 'PAST_DUE'
@@ -129,21 +120,26 @@ export async function syncSubscriptionState(
   }
 
   if (status === 'PAST_DUE') {
-    const effectiveGrace = graceEndsAt ?? addDays(sub.trialEndsAt ?? sub.currentPeriodEnd, GRACE_DAYS)
+    const effectiveGrace = graceEndsAt ?? addDays(sub.currentPeriodEnd, GRACE_DAYS)
     if (now.getTime() > effectiveGrace.getTime()) {
       status = 'GRACE'
       graceEndsAt = effectiveGrace
     }
   }
 
-  const statusChanged = status !== sub.status
-  const graceChanged =
+  const changed =
+    status !== sub.status ||
+    pendingPlanId !== sub.pendingPlanId ||
     (graceEndsAt?.getTime() ?? null) !== (sub.graceEndsAt?.getTime() ?? null)
-  if (!statusChanged && !graceChanged) return sub
+  if (!changed) return sub
 
   await prisma.subscription.update({
     where: { id: sub.id },
-    data: { status, graceEndsAt },
+    data: {
+      status,
+      pendingPlanId,
+      graceEndsAt,
+    },
   })
   return prisma.subscription.findUniqueOrThrow({
     where: { id: sub.id },
@@ -160,7 +156,6 @@ export function serializeSubscription(subscription: Subscription) {
     billingCycle: subscription.billingCycle,
     currentPeriodStart: subscription.currentPeriodStart,
     currentPeriodEnd: subscription.currentPeriodEnd,
-    trialEndsAt: subscription.trialEndsAt,
     graceEndsAt: subscription.graceEndsAt,
     cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
     discountPercent: subscription.discountPercent,
@@ -254,19 +249,19 @@ function renewalAmountFor(
 }
 
 export async function getPublicPlans() {
-  const plans = await listPublicPlans()
+  const plans = await ensureDefaultPlans()
   return {
-    plans,
+    corePlan: serializePlan(plans.free!),
+    modules: listModulePricing(),
     pricingPlaceholder: true as const,
     pricingNote: PLACEHOLDER_PRICING_NOTE,
   }
 }
 
 export async function getBillingSummary(schoolId: string) {
-  await ensureDefaultPlans()
+  const plans = await ensureDefaultPlans()
   const subscription = await syncSubscriptionState(schoolId)
-  const [plans, invoices, activeStudents] = await Promise.all([
-    listPublicPlans(),
+  const [invoices, activeStudents] = await Promise.all([
     prisma.billingInvoice.findMany({
       where: { schoolId },
       include: { plan: true },
@@ -277,18 +272,17 @@ export async function getBillingSummary(schoolId: string) {
   ])
 
   const plan = subscription.plan
+  const core = isFreePlan(plan)
   const smsUsage = await getSmsUsageSummary(schoolId, {
     allowance: normalizePlanFeatures(plan.features).smsCreditsAllowance,
   })
   const now = new Date()
-  const renewalEnd =
-    subscription.status === 'TRIAL'
-      ? (subscription.trialEndsAt ?? subscription.currentPeriodEnd)
-      : subscription.currentPeriodEnd
-  const daysUntilRenewal = Math.max(
-    0,
-    Math.ceil((renewalEnd.getTime() - now.getTime()) / DAY_MS),
-  )
+  const daysUntilRenewal = core
+    ? 0
+    : Math.max(
+        0,
+        Math.ceil((subscription.currentPeriodEnd.getTime() - now.getTime()) / DAY_MS),
+      )
   const usagePercent =
     plan.studentMax != null && plan.studentMax > 0
       ? Math.round((activeStudents / plan.studentMax) * 100)
@@ -305,7 +299,8 @@ export async function getBillingSummary(schoolId: string) {
       smsSentThisMonth: smsUsage.smsSentThisMonth,
       smsAllowance: smsUsage.smsAllowance,
     },
-    plans,
+    corePlan: serializePlan(plans.free!),
+    modules: listModulePricing(),
     invoices: invoices.map(serializeInvoice),
     pricingNote: PLACEHOLDER_PRICING_NOTE,
     renewalAmount: {
@@ -531,7 +526,6 @@ export async function markInvoicePaid(invoiceId: string, data: MarkInvoicePaidIn
         status: 'ACTIVE',
         currentPeriodStart: invoice.periodStart,
         currentPeriodEnd: invoice.periodEnd,
-        trialEndsAt: null,
         graceEndsAt: null,
         cancelAtPeriodEnd: false,
       },
@@ -1063,49 +1057,6 @@ async function requireSchool(schoolId: string) {
   }
 }
 
-export async function extendTrial(schoolId: string, actorUserId: string, days: number) {
-  await requireSchool(schoolId)
-  const subscription = await syncSubscriptionState(schoolId)
-  const now = new Date()
-  const base =
-    subscription.trialEndsAt && subscription.trialEndsAt.getTime() > now.getTime()
-      ? subscription.trialEndsAt
-      : now
-  const trialEndsAt = addDays(base, days)
-  const nextStatus: SubscriptionStatus =
-    subscription.status === 'TRIAL' ||
-    subscription.status === 'PAST_DUE' ||
-    subscription.status === 'GRACE'
-      ? 'TRIAL'
-      : subscription.status
-
-  const updated = await prisma.$transaction(async (tx) => {
-    const result = await tx.subscription.update({
-      where: { id: subscription.id },
-      data: {
-        trialEndsAt,
-        status: nextStatus,
-        ...(nextStatus === 'TRIAL' ? { currentPeriodEnd: trialEndsAt, graceEndsAt: null } : {}),
-      },
-      include: { plan: true, pendingPlan: true },
-    })
-    await recordAudit(tx, {
-      schoolId,
-      actorUserId,
-      action: 'billing.trial_extended',
-      targetType: 'Subscription',
-      targetId: subscription.id,
-      metadata: {
-        days,
-        previousTrialEndsAt: subscription.trialEndsAt?.toISOString() ?? null,
-        trialEndsAt: trialEndsAt.toISOString(),
-      },
-    })
-    return result
-  })
-  return { subscription: serializeSubscription(updated) }
-}
-
 export async function compSubscription(schoolId: string, actorUserId: string, months = 1) {
   await requireSchool(schoolId)
   const subscription = await syncSubscriptionState(schoolId)
@@ -1119,7 +1070,6 @@ export async function compSubscription(schoolId: string, actorUserId: string, mo
         comped: true,
         currentPeriodStart: now,
         currentPeriodEnd,
-        trialEndsAt: null,
         graceEndsAt: null,
       },
       include: { plan: true, pendingPlan: true },
@@ -1200,15 +1150,23 @@ function normalizeEmails(values: string[]): string[] {
 }
 
 /**
- * Enqueues renewal reminder emails at 14/7/1 days before the current period
- * (or trial) ends. Dedupe keys make repeated runs idempotent per school,
- * period end, bucket and recipient.
+ * Enqueues renewal reminder emails at 14/7/1 days before the current paid
+ * period ends. Free core workspaces and other zero-priced plans are skipped.
+ * Dedupe keys make repeated runs idempotent per school, period end, bucket
+ * and recipient.
  */
 export async function scheduleRenewalReminders(now: Date = new Date()) {
   const subscriptions = await prisma.subscription.findMany({
     where: {
-      status: { in: ['TRIAL', 'ACTIVE'] },
+      status: 'ACTIVE',
       school: { status: 'ACTIVE' },
+      plan: {
+        OR: [
+          { pricePerTerm: { gt: 0 } },
+          { pricePerYear: { gt: 0 } },
+          { isCustomPricing: true },
+        ],
+      },
     },
     include: {
       plan: true,
@@ -1229,10 +1187,7 @@ export async function scheduleRenewalReminders(now: Date = new Date()) {
   let created = 0
 
   for (const subscription of subscriptions) {
-    const end =
-      subscription.status === 'TRIAL'
-        ? (subscription.trialEndsAt ?? subscription.currentPeriodEnd)
-        : subscription.currentPeriodEnd
+    const end = subscription.currentPeriodEnd
     const daysUntilEnd = Math.ceil((end.getTime() - now.getTime()) / DAY_MS)
     if (daysUntilEnd < 0 || daysUntilEnd > REMINDER_BUCKETS[0]) continue
 
@@ -1280,7 +1235,6 @@ export async function scheduleRenewalReminders(now: Date = new Date()) {
     const rendered = buildBillingReminderTemplate({
       schoolName: subscription.school.name,
       planName: plan.name,
-      isTrial: subscription.status === 'TRIAL',
       daysLabel,
       renewalDate,
       amountText: `NGN ${amount.toLocaleString('en-NG')}`,

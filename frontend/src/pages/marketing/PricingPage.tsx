@@ -6,76 +6,49 @@ import { IconCheck } from '../../components/icons'
 import { Alert } from '../../components/ui/Alert'
 import { ApiError, apiFetch } from '../../lib/api'
 import { formatNaira } from '../../lib/money'
-import type { BillingCycle, PlanPublic, PublicPlansResponse } from '../../lib/types'
+import type {
+  BillingCycle,
+  ModulePricingPublic,
+  PlanPublic,
+  PublicPlansResponse,
+} from '../../lib/types'
 
 const FAQ_ITEMS: Array<{ question: string; answer: string }> = [
   {
-    question: 'Is there a free trial?',
+    question: 'What do new schools start on?',
     answer:
-      'Yes. Every new school starts with a 14-day free trial with full access, no card required. When the trial ends, choose a plan to keep writing and publishing; your data is never deleted.',
+      'Every new school starts on an active free core workspace with no card required. You can set up your school profile, classes, students and staff, then add paid modules when you need them.',
   },
   {
-    question: 'How does per-term billing work?',
+    question: 'How does pay-per-module pricing work?',
     answer:
-      'SAM is billed per school, per term. You create an invoice for the upcoming term and pay it online with Paystack or by bank transfer. There are no per-student charges hidden in your fee collection.',
+      'The core workspace is free. Each add-on module has its own price, shown on its card. Module prices currently displayed are placeholders awaiting final pricing configuration.',
   },
   {
-    question: 'What is the annual discount?',
+    question: 'Is pricing per student?',
     answer:
-      'Paying for a full year gives you 10 months for the price of 12 — two months free compared with paying term by term. The annual price is shown on every plan card.',
+      'Module prices are per school rather than per student. Student limits still apply to your workspace and are shown on your Billing page.',
   },
   {
-    question: 'Are SMS and WhatsApp credits included?',
+    question: 'Which modules can I add?',
     answer:
-      'Paid plans include a monthly allowance of SMS/WhatsApp credits. Pass-through provider costs beyond the allowance are shown transparently in your usage — never bundled into surprise charges.',
+      'Results, fees, announcements, admissions, timetable and website are available as add-on modules. Module activation and billing are managed with SAM during rollout while final pricing is confirmed.',
   },
   {
     question: 'What happens if a payment is late?',
     answer:
-      'If a renewal payment is missed, your school enters a 7-day grace period with writes still available. After the grace period the workspace becomes read-only: you can still view, export and pay, but publishing is paused. Your site stays up and your data is never deleted or held hostage.',
-  },
-  {
-    question: 'Can I change or cancel my plan?',
-    answer:
-      'Yes. Upgrades take effect immediately. Downgrades are scheduled for the end of your current billing period so you keep what you paid for. You can cancel at period end from the billing page at any time.',
+      'For any paid billing, a missed renewal enters a 7-day grace period with writes still available. After the grace period the workspace becomes read-only: you can still view, export and pay, but publishing is paused. Your data is never deleted.',
   },
 ]
 
-function formatPlanPrice(plan: PlanPublic, cycle: BillingCycle): string {
-  if (plan.isCustomPricing) return 'Custom pricing — contact us'
-  const price = cycle === 'TERM' ? plan.pricePerTerm : plan.pricePerYear
+function formatModulePrice(module: ModulePricingPublic, cycle: BillingCycle): string {
+  const price = cycle === 'TERM' ? module.pricePerTerm : module.pricePerYear
   if (price === 0) return 'Free'
   return formatNaira(price)
 }
 
 function studentLimitLabel(plan: PlanPublic): string {
   return plan.studentMax === null ? 'Unlimited students' : `Up to ${plan.studentMax} students`
-}
-
-function planFeatureList(plan: PlanPublic): string[] {
-  const items: string[] = [studentLimitLabel(plan)]
-  if (plan.isCustomPricing && plan.pricePerTerm === 0) {
-    items.push('Custom pricing agreed with SAM')
-  }
-  if (plan.features.customDomain) items.push('Custom domain')
-  items.push(
-    plan.features.feePayments
-      ? 'Fee collection with Paystack'
-      : 'Fee collection not included',
-  )
-  if (plan.features.branding) items.push('Your school branding')
-  if (plan.features.smsCreditsAllowance > 0) {
-    items.push(`${plan.features.smsCreditsAllowance.toLocaleString()} SMS/WhatsApp credits`)
-  }
-  items.push('All SAM modules included')
-  return items
-}
-
-function planCtaLabel(plan: PlanPublic): string {
-  if (plan.isCustomPricing) return 'Contact us'
-  const price = plan.pricePerTerm
-  if (price === 0) return 'Start free'
-  return `Choose ${plan.name}`
 }
 
 export function PricingPage() {
@@ -86,10 +59,13 @@ export function PricingPage() {
     queryFn: () => apiFetch<PublicPlansResponse>('/public/plans', { auth: false }),
   })
 
-  const plans = [...(plansQuery.data?.plans ?? [])].sort((a, b) => a.sortOrder - b.sortOrder)
+  const corePlan = plansQuery.data?.corePlan
+  const modules = [...(plansQuery.data?.modules ?? [])].sort(
+    (a, b) => a.sortOrder - b.sortOrder,
+  )
   const pricingNote =
     plansQuery.data?.pricingNote ??
-    'Pricing is placeholder and awaiting final plan configuration.'
+    'Module prices shown are placeholders awaiting final per-module pricing configuration.'
 
   return (
     <div className="relative flex min-h-screen flex-col overflow-x-clip selection:bg-surface-container-high selection:text-primary">
@@ -138,11 +114,11 @@ export function PricingPage() {
         <section className="flex flex-col items-center gap-md text-center">
           <p className="font-label text-label-sm uppercase text-accent">Pricing</p>
           <h1 className="max-w-3xl font-display text-display-lg-mobile text-balance text-on-surface md:text-display-lg">
-            Simple per-school pricing for every term
+            Pay only for the modules your school needs
           </h1>
           <p className="max-w-2xl text-pretty font-body text-body-lg text-on-surface-variant">
-            One flat subscription per school — not per student. Every paid plan includes all
-            modules, with clear allowances for SMS, WhatsApp and custom domains.
+            Start free with an active core school workspace. Add only the modules you use — each
+            module is priced separately, with no flat per-school tier.
           </p>
 
           <div
@@ -159,10 +135,10 @@ export function PricingPage() {
 
         {plansQuery.isPending && (
           <section
-            aria-label="Loading plans"
+            aria-label="Loading pricing"
             className="rounded-2xl border border-outline-variant/70 bg-surface p-xl text-center shadow-sm shadow-primary/5"
           >
-            <p className="font-body text-body-md text-on-surface-variant">Loading plans…</p>
+            <p className="font-body text-body-md text-on-surface-variant">Loading pricing…</p>
           </section>
         )}
 
@@ -173,7 +149,7 @@ export function PricingPage() {
                 <span>
                   {plansQuery.error instanceof ApiError
                     ? plansQuery.error.message
-                    : 'Could not load plans right now. Please try again.'}
+                    : 'Could not load pricing right now. Please try again.'}
                 </span>
                 <div>
                   <button
@@ -189,8 +165,62 @@ export function PricingPage() {
           </div>
         )}
 
-        {plansQuery.data && (
+        {plansQuery.data && corePlan && (
           <>
+            <section
+              aria-label="Core workspace"
+              className="flex flex-col gap-md rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5"
+            >
+              <div className="flex flex-col gap-xs">
+                <h2 className="font-headline text-headline-md text-on-surface">Core workspace</h2>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Included for every school — active immediately, with no expiry.
+                </p>
+              </div>
+              <article
+                aria-label={corePlan.name}
+                className="flex flex-col gap-md rounded-2xl border border-primary/40 bg-surface-container-low p-lg md:flex-row md:items-center md:justify-between"
+              >
+                <div className="flex max-w-2xl flex-col gap-sm">
+                  <div className="flex flex-wrap items-center gap-sm">
+                    <h3 className="font-headline text-headline-sm text-on-surface">
+                      {corePlan.name} core workspace
+                    </h3>
+                    <span className="rounded-full bg-success/10 px-md py-[2px] font-label text-label-sm text-success">
+                      Active workspace
+                    </span>
+                  </div>
+                  <p className="text-pretty font-body text-body-sm text-on-surface-variant">
+                    {corePlan.description}
+                  </p>
+                  <ul className="flex flex-col gap-xs">
+                    {[
+                      studentLimitLabel(corePlan),
+                      'No card required',
+                      'Add modules only when you need them',
+                    ].map((item) => (
+                      <li
+                        key={item}
+                        className="flex items-start gap-sm font-body text-body-sm text-on-surface-variant"
+                      >
+                        <IconCheck className="mt-[3px] h-4 w-4 shrink-0 text-success" />
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="flex shrink-0 flex-col items-start gap-sm md:items-end">
+                  <p className="font-headline text-headline-md text-on-surface">Free</p>
+                  <Link
+                    to="/signup"
+                    className="inline-flex h-11 items-center justify-center rounded-full bg-secondary px-lg font-label text-label-md text-on-secondary shadow-lg shadow-secondary/25 transition-colors duration-150 hover:bg-secondary-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  >
+                    Start free
+                  </Link>
+                </div>
+              </article>
+            </section>
+
             <div className="flex flex-col items-center gap-sm">
               <div
                 role="group"
@@ -223,197 +253,77 @@ export function PricingPage() {
                 </button>
               </div>
               <p className="font-body text-body-sm text-on-surface-variant">
-                Annual billing is 10-for-12 — two months free compared with paying per term.
+                Module prices are placeholders. Billing periods and final prices are still being
+                confirmed.
               </p>
             </div>
 
-            <section aria-label="Plans" className="grid grid-cols-1 items-stretch gap-lg md:grid-cols-2 xl:grid-cols-4">
-              {plans.map((plan) => {
-                const popular = plan.code === 'growth'
-                const price = formatPlanPrice(plan, cycle)
-                const isFree = !plan.isCustomPricing && plan.pricePerTerm === 0 && plan.pricePerYear === 0
-                const alternate =
-                  plan.isCustomPricing || isFree
-                    ? null
-                    : cycle === 'TERM'
-                      ? `or ${formatPlanPrice(plan, 'ANNUAL')} per year`
-                      : `or ${formatPlanPrice(plan, 'TERM')} per term`
-                return (
-                  <article
-                    key={plan.id}
-                    aria-label={plan.name}
-                    className={`relative flex flex-col gap-md rounded-2xl border bg-surface p-lg shadow-sm shadow-primary/5 ${
-                      popular
-                        ? 'border-secondary/60 shadow-xl shadow-secondary/10'
-                        : 'border-outline-variant/70'
-                    }`}
-                  >
-                    {popular && (
-                      <span className="absolute -top-sm left-lg rounded-full bg-secondary px-md py-[3px] font-label text-label-sm text-on-secondary shadow-sm">
-                        Most popular
-                      </span>
-                    )}
-                    <div className="flex flex-col gap-xs">
-                      <h2 className="font-headline text-headline-sm text-on-surface">{plan.name}</h2>
-                      <p className="text-pretty font-body text-body-sm text-on-surface-variant">
-                        {plan.description}
-                      </p>
-                    </div>
+            <section aria-label="Modules" className="flex flex-col gap-md">
+              <div className="flex flex-col gap-xs">
+                <h2 className="font-headline text-headline-md text-on-surface">Add-on modules</h2>
+                <p className="font-body text-body-sm text-on-surface-variant">
+                  Turn on only the modules your school uses. Each module is billed separately.
+                </p>
+              </div>
+              <div className="grid grid-cols-1 items-stretch gap-lg md:grid-cols-2 xl:grid-cols-3">
+                {modules.map((module) => {
+                  const alternate =
+                    cycle === 'TERM'
+                      ? `or ${formatModulePrice(module, 'ANNUAL')} per year`
+                      : `or ${formatModulePrice(module, 'TERM')} per term`
+                  return (
+                    <article
+                      key={module.key}
+                      aria-label={module.name}
+                      className="flex flex-col gap-md rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5"
+                    >
+                      <div className="flex items-start justify-between gap-sm">
+                        <div className="flex flex-col gap-xs">
+                          <h3 className="font-headline text-headline-sm text-on-surface">
+                            {module.name}
+                          </h3>
+                          <p className="text-pretty font-body text-body-sm text-on-surface-variant">
+                            {module.description}
+                          </p>
+                        </div>
+                        {module.isPlaceholder && (
+                          <span className="shrink-0 rounded-full bg-surface-container-high px-sm py-[2px] font-label text-label-sm text-on-surface-variant">
+                            Placeholder price
+                          </span>
+                        )}
+                      </div>
 
-                    <div className="flex flex-col gap-[2px]">
-                      <p className="font-headline text-headline-md text-on-surface">
-                        {price}
-                        {!plan.isCustomPricing && !isFree && (cycle === 'TERM' ? plan.pricePerTerm : plan.pricePerYear) > 0 && (
+                      <div className="flex flex-col gap-[2px]">
+                        <p className="font-headline text-headline-md text-on-surface">
+                          {formatModulePrice(module, cycle)}
                           <span className="ml-1 font-body text-body-sm text-on-surface-variant">
                             /{cycle === 'TERM' ? 'term' : 'year'}
                           </span>
-                        )}
-                      </p>
-                      {alternate && (
+                        </p>
                         <p className="font-body text-body-sm text-on-surface-variant">{alternate}</p>
-                      )}
-                      <p className="font-label text-label-sm text-primary">
-                        {studentLimitLabel(plan)}
-                      </p>
-                    </div>
+                      </div>
 
-                    <ul className="flex flex-1 flex-col gap-xs">
-                      {planFeatureList(plan).map((item) => (
-                        <li
-                          key={item}
-                          className="flex items-start gap-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          <IconCheck className="mt-[3px] h-4 w-4 shrink-0 text-success" />
-                          <span>{item}</span>
-                        </li>
-                      ))}
-                    </ul>
+                      <ul className="flex flex-1 flex-col gap-xs">
+                        {module.highlights.map((item) => (
+                          <li
+                            key={item}
+                            className="flex items-start gap-sm font-body text-body-sm text-on-surface-variant"
+                          >
+                            <IconCheck className="mt-[3px] h-4 w-4 shrink-0 text-success" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
 
-                    <Link
-                      to={`/signup?plan=${encodeURIComponent(plan.code)}`}
-                      className={`inline-flex h-11 w-full items-center justify-center rounded-full px-lg font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 ${
-                        popular
-                          ? 'bg-secondary text-on-secondary shadow-lg shadow-secondary/25 hover:bg-secondary-hover'
-                          : 'border border-primary/80 bg-surface text-primary hover:bg-primary hover:text-on-primary'
-                      }`}
-                    >
-                      {planCtaLabel(plan)}
-                    </Link>
-                  </article>
-                )
-              })}
-            </section>
-
-            <section aria-labelledby="compare-heading" className="flex flex-col gap-md">
-              <h2
-                id="compare-heading"
-                className="font-headline text-headline-md text-on-surface"
-              >
-                Compare plans
-              </h2>
-              <div className="overflow-x-auto rounded-2xl border border-outline-variant/70 bg-surface shadow-sm shadow-primary/5">
-                <table className="w-full min-w-[640px] border-collapse text-left">
-                  <thead>
-                    <tr className="border-b border-outline-variant/70 bg-surface-container-low/60">
-                      <th scope="col" className="px-md py-md font-label text-label-md text-on-surface-variant">
-                        Feature
-                      </th>
-                      {plans.map((plan) => (
-                        <th
-                          key={plan.id}
-                          scope="col"
-                          className="px-md py-md font-label text-label-md text-on-surface"
-                        >
-                          {plan.name}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr className="border-b border-outline-variant/50">
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        Student limit
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.studentMax === null ? 'Unlimited' : `Up to ${plan.studentMax}`}
-                        </td>
-                      ))}
-                    </tr>
-                    <tr className="border-b border-outline-variant/50">
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        Custom domain
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.features.customDomain ? 'Included' : '—'}
-                        </td>
-                      ))}
-                    </tr>
-                    <tr className="border-b border-outline-variant/50">
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        Fee collection + Paystack
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.features.feePayments ? 'Included' : '—'}
-                        </td>
-                      ))}
-                    </tr>
-                    <tr className="border-b border-outline-variant/50">
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        SMS/WhatsApp credits
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.features.smsCreditsAllowance > 0
-                            ? `${plan.features.smsCreditsAllowance.toLocaleString()} / month`
-                            : '—'}
-                        </td>
-                      ))}
-                    </tr>
-                    <tr className="border-b border-outline-variant/50">
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        Branding
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.features.branding ? 'Your school branding' : 'SAM branding'}
-                        </td>
-                      ))}
-                    </tr>
-                    <tr>
-                      <th scope="row" className="px-md py-sm font-label text-label-md text-on-surface">
-                        All modules
-                      </th>
-                      {plans.map((plan) => (
-                        <td
-                          key={plan.id}
-                          className="px-md py-sm font-body text-body-sm text-on-surface-variant"
-                        >
-                          {plan.features.allModules === false
-                            ? 'Core modules'
-                            : 'All modules included'}
-                        </td>
-                      ))}
-                    </tr>
-                  </tbody>
-                </table>
+                      <Link
+                        to="/signup"
+                        className="inline-flex h-11 w-full items-center justify-center rounded-full border border-primary/80 bg-surface px-lg font-label text-label-md text-primary transition-colors duration-150 hover:bg-primary hover:text-on-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                      >
+                        Start with core workspace
+                      </Link>
+                    </article>
+                  )
+                })}
               </div>
             </section>
 

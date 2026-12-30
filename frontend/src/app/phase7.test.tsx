@@ -9,6 +9,7 @@ import type {
   BillingInvoice,
   BillingPayment,
   BillingSummary,
+  ModulePricingPublic,
   PlanPublic,
   PublicPlansResponse,
 } from '../lib/types'
@@ -129,14 +130,14 @@ const freePlan: PlanPublic = {
   id: 'plan-free',
   code: 'free',
   name: 'Free',
-  description: 'Get your school online with core tools.',
+  description: 'Core school administration for small schools.',
   pricePerTerm: 0,
   pricePerYear: 0,
-  studentMax: 50,
+  studentMax: 30,
   features: {
     customDomain: false,
-    feePayments: false,
-    branding: false,
+    feePayments: true,
+    branding: true,
     smsCreditsAllowance: 0,
   },
   isCustomPricing: false,
@@ -147,12 +148,12 @@ const starterPlan: PlanPublic = {
   id: 'plan-starter',
   code: 'starter',
   name: 'Starter',
-  description: 'For growing schools collecting fees online.',
-  pricePerTerm: 15000,
-  pricePerYear: 150000,
+  description: 'Legacy paid plan for growing schools.',
+  pricePerTerm: 50000,
+  pricePerYear: 500000,
   studentMax: 200,
   features: {
-    customDomain: false,
+    customDomain: true,
     feePayments: true,
     branding: true,
     smsCreditsAllowance: 200,
@@ -165,9 +166,9 @@ const growthPlan: PlanPublic = {
   id: 'plan-growth',
   code: 'growth',
   name: 'Growth',
-  description: 'For established schools with larger student bodies.',
-  pricePerTerm: 35000,
-  pricePerYear: 350000,
+  description: 'Legacy paid plan for larger schools.',
+  pricePerTerm: 120000,
+  pricePerYear: 1200000,
   studentMax: 600,
   features: {
     customDomain: true,
@@ -179,30 +180,75 @@ const growthPlan: PlanPublic = {
   sortOrder: 2,
 }
 
-const proPlan: PlanPublic = {
-  id: 'plan-pro',
-  code: 'pro',
-  name: 'Pro',
-  description: 'Custom limits and onboarding for large groups.',
-  pricePerTerm: 0,
-  pricePerYear: 0,
-  studentMax: null,
-  features: {
-    customDomain: true,
-    feePayments: true,
-    branding: true,
-    smsCreditsAllowance: 5000,
+const modulePricing: ModulePricingPublic[] = [
+  {
+    key: 'results',
+    name: 'Results',
+    description: 'Grading, term results and printable report cards.',
+    highlights: ['Grading schemes and score entry', 'Results publishing and fee gating'],
+    pricePerTerm: 25000,
+    pricePerYear: 250000,
+    isPlaceholder: true,
+    sortOrder: 1,
   },
-  isCustomPricing: true,
-  sortOrder: 3,
-}
+  {
+    key: 'fees',
+    name: 'Fees',
+    description: 'Fee schedules, student invoices and online collection.',
+    highlights: ['Fee items and class billing', 'Paystack collection and receipts'],
+    pricePerTerm: 30000,
+    pricePerYear: 300000,
+    isPlaceholder: true,
+    sortOrder: 2,
+  },
+  {
+    key: 'announcements',
+    name: 'Announcements',
+    description: 'School notices delivered to the right audience.',
+    highlights: ['Staff, student and guardian notices', 'Email, SMS and WhatsApp delivery'],
+    pricePerTerm: 15000,
+    pricePerYear: 150000,
+    isPlaceholder: true,
+    sortOrder: 3,
+  },
+  {
+    key: 'admissions',
+    name: 'Admissions',
+    description: 'Online applications and an applicant review pipeline.',
+    highlights: ['Public application forms', 'Review and decision pipeline'],
+    pricePerTerm: 20000,
+    pricePerYear: 200000,
+    isPlaceholder: true,
+    sortOrder: 4,
+  },
+  {
+    key: 'timetable',
+    name: 'Timetable',
+    description: 'Class periods, subject slots and teacher schedules.',
+    highlights: ['Configurable period structure', 'Class and teacher timetables'],
+    pricePerTerm: 15000,
+    pricePerYear: 150000,
+    isPlaceholder: true,
+    sortOrder: 5,
+  },
+  {
+    key: 'website',
+    name: 'Website',
+    description: 'A public school website with a builder and custom domains.',
+    highlights: ['Page builder and publishing', 'School subdomain and custom domain'],
+    pricePerTerm: 20000,
+    pricePerYear: 200000,
+    isPlaceholder: true,
+    sortOrder: 6,
+  },
+]
 
-const plansList = [proPlan, growthPlan, freePlan, starterPlan]
-
-const pricingNote = 'Pricing is placeholder and awaiting final plan configuration.'
+const pricingNote =
+  'Module prices shown are placeholders awaiting final per-module pricing configuration.'
 
 const publicPlans: PublicPlansResponse = {
-  plans: plansList,
+  corePlan: freePlan,
+  modules: modulePricing,
   pricingPlaceholder: true,
   pricingNote,
 }
@@ -235,13 +281,12 @@ function makeInvoice(overrides: Partial<BillingInvoice> = {}): BillingInvoice {
 function makeSubscription(overrides: Partial<BillingSummary['subscription']> = {}) {
   return {
     id: 'sub-1',
-    status: 'TRIAL' as const,
-    effectiveStatus: 'TRIAL' as const,
+    status: 'ACTIVE' as const,
+    effectiveStatus: 'ACTIVE' as const,
     readOnly: false,
     billingCycle: 'TERM' as const,
     currentPeriodStart: '2026-12-26T00:00:00.000Z',
-    currentPeriodEnd: '2027-01-09T00:00:00.000Z',
-    trialEndsAt: '2027-01-09T00:00:00.000Z',
+    currentPeriodEnd: '2027-04-30T00:00:00.000Z',
     graceEndsAt: null,
     cancelAtPeriodEnd: false,
     discountPercent: 0,
@@ -258,11 +303,12 @@ function makeSummary(overrides: Partial<BillingSummary> = {}): BillingSummary {
     pendingPlan: null,
     subscription: makeSubscription(),
     usage: { activeStudents: 12, studentLimit: 200, studentUsagePercent: 6 },
-    plans: plansList,
+    corePlan: freePlan,
+    modules: modulePricing,
     invoices: [makeInvoice()],
     pricingNote,
-    renewalAmount: { TERM: 15000, ANNUAL: 150000 },
-    daysUntilRenewal: 14,
+    renewalAmount: { TERM: 50000, ANNUAL: 500000 },
+    daysUntilRenewal: 90,
     ...overrides,
   }
 }
@@ -279,7 +325,7 @@ describe('phase 7 — pricing, billing and payments', () => {
     vi.restoreAllMocks()
   })
 
-  it('renders public pricing plans, placeholder notice, comparison and FAQ without auth', async () => {
+  it('renders public module pricing, core workspace and placeholder notice without auth', async () => {
     const requests = installFetch((request) => {
       if (request.path === '/api/public/plans') return jsonResponse(publicPlans)
       throw new Error(`Unexpected request: ${request.method} ${request.path}`)
@@ -289,63 +335,57 @@ describe('phase 7 — pricing, billing and payments', () => {
     renderAt('/pricing')
 
     expect(
-      await screen.findByRole('heading', { name: /simple per-school pricing for every term/i }),
+      await screen.findByRole('heading', {
+        name: /pay only for the modules your school needs/i,
+      }),
     ).toBeInTheDocument()
     expect(await screen.findByText(pricingNote)).toBeInTheDocument()
 
     const plansRequest = requests.find((request) => request.path === '/api/public/plans')
     expect(plansRequest?.headers.Authorization).toBeUndefined()
 
-    const plansRegion = screen.getByRole('region', { name: 'Plans' })
-    const cards = within(plansRegion).getAllByRole('article')
+    const coreRegion = screen.getByRole('region', { name: 'Core workspace' })
+    expect(within(coreRegion).getByRole('heading', { name: 'Free core workspace' })).toBeInTheDocument()
+    expect(within(coreRegion).getByText('Up to 30 students')).toBeInTheDocument()
+    expect(within(coreRegion).getByRole('link', { name: /start free/i })).toHaveAttribute(
+      'href',
+      '/signup',
+    )
+
+    const modulesRegion = screen.getByRole('region', { name: 'Modules' })
+    const cards = within(modulesRegion).getAllByRole('article')
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
-      'Free',
-      'Starter',
-      'Growth',
-      'Pro',
+      'Results',
+      'Fees',
+      'Announcements',
+      'Admissions',
+      'Timetable',
+      'Website',
     ])
-
-    expect(within(cards[0]!).getByRole('heading', { name: 'Free' })).toBeInTheDocument()
-    expect(within(cards[0]!).getAllByText('Free').length).toBeGreaterThan(1)
-    expect(within(cards[0]!).getAllByText('Up to 50 students').length).toBeGreaterThan(0)
-    expect(within(cards[1]!).getAllByText(/NGN 15,000/).length).toBeGreaterThan(0)
-    expect(within(cards[1]!).getByText('Fee collection with Paystack')).toBeInTheDocument()
-    expect(within(cards[2]!).getAllByText(/NGN 35,000/).length).toBeGreaterThan(0)
-    expect(within(cards[2]!).getByText('Most popular')).toBeInTheDocument()
-    expect(within(cards[2]!).getByText('Custom domain')).toBeInTheDocument()
-    expect(within(cards[2]!).getByText('1,000 SMS/WhatsApp credits')).toBeInTheDocument()
-    expect(within(cards[3]!).getAllByText('Custom pricing — contact us').length).toBeGreaterThan(0)
-    expect(within(cards[3]!).getAllByText('Unlimited students').length).toBeGreaterThan(0)
-
-    expect(within(cards[0]!).getByRole('link', { name: /start free/i })).toHaveAttribute(
-      'href',
-      '/signup?plan=free',
-    )
-    expect(within(cards[2]!).getByRole('link', { name: /choose growth/i })).toHaveAttribute(
-      'href',
-      '/signup?plan=growth',
-    )
-    expect(within(cards[3]!).getByRole('link', { name: /contact us/i })).toHaveAttribute(
-      'href',
-      '/signup?plan=pro',
-    )
+    expect(within(cards[0]!).getAllByText(/NGN 25,000/).length).toBeGreaterThan(0)
+    expect(within(cards[1]!).getAllByText(/NGN 30,000/).length).toBeGreaterThan(0)
+    expect(within(cards[1]!).getByText('Paystack collection and receipts')).toBeInTheDocument()
+    expect(within(modulesRegion).getAllByText('Placeholder price')).toHaveLength(6)
+    for (const card of cards) {
+      expect(within(card).getByRole('link', { name: /start with core workspace/i })).toHaveAttribute(
+        'href',
+        '/signup',
+      )
+    }
 
     await browser.click(screen.getByRole('button', { name: 'Per year' }))
-    expect(within(cards[2]!).getAllByText(/NGN 350,000/).length).toBeGreaterThan(0)
+    expect(within(cards[0]!).getAllByText(/NGN 250,000/).length).toBeGreaterThan(0)
+    expect(within(cards[1]!).getAllByText(/NGN 300,000/).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/compare plans/i)).not.toBeInTheDocument()
 
-    expect(screen.getByText(/Annual billing is 10-for-12/i)).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: /compare plans/i })).toBeInTheDocument()
-    expect(screen.getByText('Fee collection + Paystack')).toBeInTheDocument()
-    expect(screen.getByText('SMS/WhatsApp credits')).toBeInTheDocument()
-    expect(screen.getAllByText('Custom domain').length).toBeGreaterThan(0)
-
-    expect(screen.getByText('Is there a free trial?')).toBeInTheDocument()
-    expect(screen.getByText(/data is never deleted or held hostage/i)).toBeInTheDocument()
+    expect(screen.getByText('What do new schools start on?')).toBeInTheDocument()
+    expect(screen.getByText('How does pay-per-module pricing work?')).toBeInTheDocument()
+    expect(screen.queryByText(/free trial/i)).not.toBeInTheDocument()
+    expect(screen.getByText(/your data is never deleted/i)).toBeInTheDocument()
   })
 
-  it('shows the selected plan and trial summary on signup', async () => {
+  it('tells signup visitors that new schools start on the active free core workspace', async () => {
     const requests = installFetch((request) => {
-      if (request.path === '/api/public/plans') return jsonResponse(publicPlans)
       throw new Error(`Unexpected request: ${request.method} ${request.path}`)
     })
 
@@ -353,18 +393,19 @@ describe('phase 7 — pricing, billing and payments', () => {
 
     expect(
       await screen.findByText(
-        /Selected plan: Growth — you'll start on a 14-day free trial, then NGN 35,000 per term \(placeholder pricing\)\./i,
+        /your school starts on an active free core workspace — no card required/i,
       ),
     ).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /compare plans/i })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: /see module pricing/i })).toHaveAttribute(
       'href',
       '/pricing',
     )
-    const plansRequest = requests.find((request) => request.path === '/api/public/plans')
-    expect(plansRequest?.headers.Authorization).toBeUndefined()
+    expect(screen.queryByText(/14-day free trial/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Selected plan/i)).not.toBeInTheDocument()
+    expect(requests.some((request) => request.path === '/api/public/plans')).toBe(false)
   })
 
-  it('manages plan changes, invoices, payment redirect and cancellation from admin billing', async () => {
+  it('shows module pricing, invoices, payment redirect and cancellation from admin billing', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     let summary = makeSummary({
       invoices: [makeInvoice()],
@@ -377,34 +418,17 @@ describe('phase 7 — pricing, billing and payments', () => {
       if (path === '/api/schools/school-1/billing' && method === 'GET') {
         return jsonResponse(summary)
       }
-      if (path === '/api/schools/school-1/billing/change-plan' && method === 'POST') {
-        const { planCode } = body as { planCode: string }
-        const target = plansList.find((plan) => plan.code === planCode)!
-        if (target.sortOrder < summary.plan.sortOrder) {
-          summary = { ...summary, pendingPlan: target }
-        } else {
-          summary = { ...summary, plan: target, pendingPlan: null }
-        }
-        return jsonResponse({
-          subscription: summary.subscription,
-          plan: summary.plan,
-          pendingPlan: summary.pendingPlan,
-        })
-      }
       if (path === '/api/schools/school-1/billing/invoices' && method === 'POST') {
-        const { billingCycle, planCode } = body as {
-          billingCycle: 'TERM' | 'ANNUAL'
-          planCode: string
-        }
-        const plan = plansList.find((item) => item.code === planCode)!
+        const { billingCycle } = body as { billingCycle: 'TERM' | 'ANNUAL' }
         invoiceCounter += 1
+        const amount = billingCycle === 'ANNUAL' ? 500000 : 50000
         const invoice = makeInvoice({
           id: `inv-${invoiceCounter}`,
           invoiceNo: `INV-000${invoiceCounter}`,
           billingCycle,
-          amount: billingCycle === 'ANNUAL' ? plan.pricePerYear : plan.pricePerTerm,
-          subtotal: billingCycle === 'ANNUAL' ? plan.pricePerYear : plan.pricePerTerm,
-          plan: { code: plan.code, name: plan.name },
+          amount,
+          subtotal: amount,
+          plan: { code: summary.plan.code, name: summary.plan.name },
         })
         summary = { ...summary, invoices: [invoice, ...summary.invoices] }
         return jsonResponse({ invoice }, 201)
@@ -435,56 +459,33 @@ describe('phase 7 — pricing, billing and payments', () => {
     renderAt('/admin/billing')
 
     expect(
-      await screen.findByRole('heading', { name: /billing & plan/i }),
+      await screen.findByRole('heading', { name: /billing & modules/i }),
     ).toBeInTheDocument()
-    expect(await screen.findByText(/Trial ends .*14 days left\./i)).toBeInTheDocument()
+    expect(await screen.findByText(/Renews .*\(term\)\./i)).toBeInTheDocument()
     expect(screen.getByText(pricingNote)).toBeInTheDocument()
     expect(screen.getByText('12 of 200 active students.')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Student usage' })).toHaveAttribute(
       'aria-valuenow',
       '6',
     )
+    expect(screen.getByRole('heading', { name: 'Modules & pricing' })).toBeInTheDocument()
+    expect(screen.getAllByText('Placeholder price')).toHaveLength(6)
+    expect(screen.queryByRole('button', { name: /upgrade/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /downgrade/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /change plan/i })).not.toBeInTheDocument()
     expect(screen.getByText('INV-0001')).toBeInTheDocument()
     expect(screen.getByText('NGN 15,000')).toBeInTheDocument()
-
-    // Upgrade takes effect immediately.
-    await browser.click(screen.getByRole('button', { name: 'Upgrade to Growth' }))
-    expect(await screen.findByText('Your plan has been changed to Growth.')).toBeInTheDocument()
-    const upgradeCall = requests.find((request) =>
-      request.path.endsWith('/billing/change-plan'),
-    )
-    expect(upgradeCall?.body).toEqual({ planCode: 'growth' })
-    await waitFor(() => expect(summary.plan.code).toBe('growth'))
-
-    // Downgrade requires confirmation and schedules at period end.
-    await browser.click(screen.getByRole('button', { name: 'Downgrade to Free' }))
-    const dialog = await screen.findByRole('alertdialog')
-    expect(
-      within(dialog).getByText(
-        /Downgrade takes effect at the end of your current period \(.*\)\./i,
-      ),
-    ).toBeInTheDocument()
-    await browser.click(within(dialog).getByRole('button', { name: 'Confirm downgrade' }))
-    expect(
-      (await screen.findAllByText(/Downgrade to Free scheduled for/i)).length,
-    ).toBeGreaterThan(0)
-    const downgradeCalls = requests.filter((request) =>
-      request.path.endsWith('/billing/change-plan'),
-    )
-    expect(downgradeCalls).toHaveLength(2)
-    expect(downgradeCalls[1]?.body).toEqual({ planCode: 'free' })
-    await waitFor(() => expect(summary.pendingPlan?.code).toBe('free'))
 
     // Create an annual invoice and pay it.
     await browser.selectOptions(screen.getByLabelText('Billing cycle'), 'ANNUAL')
     await browser.click(screen.getByRole('button', { name: 'Create invoice' }))
     expect(
-      await screen.findByText(/Invoice INV-0002 created for NGN 350,000\./),
+      await screen.findByText(/Invoice INV-0002 created for NGN 500,000\./),
     ).toBeInTheDocument()
     const createCall = requests.find((request) =>
       request.path.endsWith('/billing/invoices'),
     )
-    expect(createCall?.body).toEqual({ billingCycle: 'ANNUAL', planCode: 'growth' })
+    expect(createCall?.body).toEqual({ billingCycle: 'ANNUAL' })
 
     const newInvoiceCell = await screen.findByText('INV-0002')
     const newInvoiceRow = newInvoiceCell.closest('tr')!
@@ -506,6 +507,43 @@ describe('phase 7 — pricing, billing and payments', () => {
       request.path.endsWith('/billing/subscription'),
     )
     expect(cancelCall?.body).toEqual({ cancelAtPeriodEnd: true })
+  })
+
+  it('shows an active free core workspace without invoice creation or cancellation controls', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const summary = makeSummary({
+      plan: freePlan,
+      subscription: makeSubscription(),
+      usage: { activeStudents: 3, studentLimit: 30, studentUsagePercent: 10 },
+      invoices: [],
+      renewalAmount: { TERM: 0, ANNUAL: 0 },
+      daysUntilRenewal: 0,
+    })
+    installFetch((request) => {
+      const auth = authRequests(request)
+      if (auth) return auth
+      if (request.path === '/api/schools/school-1/billing') return jsonResponse(summary)
+      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
+    })
+
+    renderAt('/admin/billing')
+
+    expect(
+      await screen.findByText(
+        /Active free core workspace — no renewal required\. Add paid modules when final module pricing is configured\./i,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('Current workspace').length).toBeGreaterThan(0)
+    expect(
+      screen.getAllByText(/Your free core workspace does not require payment\./i).length,
+    ).toBeGreaterThan(0)
+    expect(
+      screen.getByText('No invoices yet. Your free core workspace does not require payment.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create invoice' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Cancel at period end' }),
+    ).not.toBeInTheDocument()
   })
 
   it('shows the read-only banner and pending downgrade for a GRACE subscription', async () => {
@@ -572,7 +610,6 @@ describe('phase 7 — pricing, billing and payments', () => {
           subscription: makeSubscription({
             status: 'ACTIVE',
             effectiveStatus: 'ACTIVE',
-            trialEndsAt: null,
           }),
         })
       }

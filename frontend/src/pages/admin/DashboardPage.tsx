@@ -19,7 +19,6 @@ function formatDate(iso: string): string {
 function statusLabel(status?: string): string {
   if (!status) return 'Loading'
   const map: Record<string, string> = {
-    TRIAL: 'Trial',
     ACTIVE: 'Active',
     GRACE: 'Grace period',
     CANCELED: 'Canceled',
@@ -148,8 +147,8 @@ export function DashboardPage() {
             </div>
             <p className="mt-sm font-body text-body-sm text-on-surface-variant">
               {planName
-                ? `You are on the ${planName} plan. Manage renewals, invoices and plan changes from Billing.`
-                : 'View your current plan, subscription invoices and renewal details in Billing.'}
+                ? `You are on the ${planName} plan. Manage modules, invoices and billing details from Billing.`
+                : 'View your workspace, module pricing and invoices in Billing.'}
             </p>
             <Link
               to="/admin/billing"

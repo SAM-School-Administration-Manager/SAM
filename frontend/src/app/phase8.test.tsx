@@ -16,7 +16,6 @@ import type {
   PlatformBillingOverviewSchool,
   PlatformSchoolDetailResponse,
   PlatformSchoolSummary,
-  PublicPlansResponse,
   SchoolDetail,
 } from '../lib/types'
 import { AppRoutes } from './AppRoutes'
@@ -161,48 +160,28 @@ function makeAuthHandler(me: unknown) {
   }
 }
 
-const starterPlan: PlanPublic = {
-  id: 'plan-starter',
-  code: 'starter',
-  name: 'Starter',
-  description: 'For growing schools collecting fees online.',
-  pricePerTerm: 15000,
-  pricePerYear: 150000,
-  studentMax: 200,
-  features: { customDomain: false, feePayments: true, branding: true, smsCreditsAllowance: 200 },
+const freePlan: PlanPublic = {
+  id: 'plan-free',
+  code: 'free',
+  name: 'Free',
+  description: 'Core school administration for small schools.',
+  pricePerTerm: 0,
+  pricePerYear: 0,
+  studentMax: 30,
+  features: { customDomain: false, feePayments: true, branding: true, smsCreditsAllowance: 0 },
   isCustomPricing: false,
-  sortOrder: 1,
-}
-
-const growthPlan: PlanPublic = {
-  id: 'plan-growth',
-  code: 'growth',
-  name: 'Growth',
-  description: 'For established schools with larger student bodies.',
-  pricePerTerm: 35000,
-  pricePerYear: 350000,
-  studentMax: 600,
-  features: { customDomain: true, feePayments: true, branding: true, smsCreditsAllowance: 1000 },
-  isCustomPricing: false,
-  sortOrder: 2,
-}
-
-const publicPlans: PublicPlansResponse = {
-  plans: [growthPlan, starterPlan],
-  pricingPlaceholder: true,
-  pricingNote: 'Pricing is placeholder and awaiting final plan configuration.',
+  sortOrder: 0,
 }
 
 function makeSubscription(overrides: Partial<BillingSubscription> = {}): BillingSubscription {
   return {
     id: 'sub-1',
-    status: 'TRIAL',
-    effectiveStatus: 'TRIAL',
+    status: 'ACTIVE',
+    effectiveStatus: 'ACTIVE',
     readOnly: false,
     billingCycle: 'TERM',
     currentPeriodStart: '2026-12-26T00:00:00.000Z',
-    currentPeriodEnd: '2027-01-09T00:00:00.000Z',
-    trialEndsAt: '2027-01-09T00:00:00.000Z',
+    currentPeriodEnd: '2027-12-26T00:00:00.000Z',
     graceEndsAt: null,
     cancelAtPeriodEnd: false,
     discountPercent: 0,
@@ -221,13 +200,12 @@ function makeSchoolSummary(overrides: Partial<PlatformSchoolSummary> = {}): Plat
     status: 'ACTIVE',
     createdAt: '2026-12-01T00:00:00.000Z',
     adminEmails: ['ada@example.com'],
-    plan: { code: 'starter', name: 'Starter' },
-    subscriptionStatus: 'TRIAL',
-    effectiveSubscriptionStatus: 'TRIAL',
-    currentPeriodEnd: '2027-01-09T00:00:00.000Z',
-    trialEndsAt: '2027-01-09T00:00:00.000Z',
+    plan: { code: 'free', name: 'Free' },
+    subscriptionStatus: 'ACTIVE',
+    effectiveSubscriptionStatus: 'ACTIVE',
+    currentPeriodEnd: '2027-12-26T00:00:00.000Z',
     activeStudents: 12,
-    studentLimit: 200,
+    studentLimit: 30,
     domainCount: 2,
     ...overrides,
   }
@@ -257,9 +235,9 @@ function makeDetailResponse(
   return {
     school: { ...schoolDetailBase },
     subscription: makeSubscription(),
-    plan: starterPlan,
+    plan: freePlan,
     pendingPlan: null,
-    usage: { activeStudents: 12, studentLimit: 200 },
+    usage: { activeStudents: 12, studentLimit: 30 },
     domains: [
       {
         id: 'dom-1',
@@ -503,7 +481,7 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
 
     expect(await screen.findByRole('link', { name: 'Bright Stars Academy' })).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Oak Ridge School' })).toBeInTheDocument()
-    expect(screen.getByText('12 / 200')).toBeInTheDocument()
+    expect(screen.getByText('12 / 30')).toBeInTheDocument()
     expect(screen.getByText('Page 1 of 2 · 12 total')).toBeInTheDocument()
 
     const searchInput = screen.getByLabelText('Search schools')
@@ -614,9 +592,6 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
           pagination: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
         })
       }
-      if (request.path === '/api/public/plans' && request.method === 'GET') {
-        return jsonResponse(publicPlans)
-      }
       if (request.path === '/api/platform/schools' && request.method === 'POST') {
         return jsonResponse(
           {
@@ -640,13 +615,14 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
 
     expect(await screen.findByRole('heading', { name: 'Schools' })).toBeInTheDocument()
     await browser.click(screen.getByRole('button', { name: 'Add school' }))
-    await screen.findByRole('option', { name: 'Starter (starter)' })
+
+    expect(await screen.findByText('Active free core workspace')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Plan')).not.toBeInTheDocument()
 
     await browser.type(screen.getByLabelText('School name'), 'Unity College')
     await browser.type(screen.getByLabelText('School slug (optional)'), 'unity-college')
     await browser.type(screen.getByLabelText('Admin name'), 'Principal One')
     await browser.type(screen.getByLabelText('Admin email'), 'principal@unity.edu')
-    await browser.selectOptions(screen.getByLabelText('Plan'), 'starter')
     await browser.click(screen.getByRole('button', { name: 'Create school' }))
 
     expect(await screen.findByText('TempPass123!')).toBeInTheDocument()
@@ -661,17 +637,14 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
       slug: 'unity-college',
       adminName: 'Principal One',
       adminEmail: 'principal@unity.edu',
-      planCode: 'starter',
     })
-
-    const plansCall = requests.find((request) => request.path === '/api/public/plans')
-    expect(plansCall?.headers.Authorization).toBeUndefined()
+    expect(requests.some((request) => request.path === '/api/public/plans')).toBe(false)
 
     await browser.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByText('TempPass123!')).not.toBeInTheDocument()
   })
 
-  it('loads school detail and saves modules, trial, comp and pricing controls', async () => {
+  it('loads school detail and saves modules, comp and pricing controls', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     let detail = makeDetailResponse()
     const requests = installFetch((request) => {
@@ -684,14 +657,6 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
         const body = request.body as { modules: SchoolDetail['modules'] }
         detail = { ...detail, school: { ...detail.school, modules: body.modules } }
         return jsonResponse({ modules: body.modules })
-      }
-      if (
-        request.path === '/api/platform/schools/school-1/billing/extend-trial' &&
-        request.method === 'POST'
-      ) {
-        const subscription = makeSubscription({ trialEndsAt: '2027-02-08T00:00:00.000Z' })
-        detail = { ...detail, subscription }
-        return jsonResponse({ subscription })
       }
       if (
         request.path === '/api/platform/schools/school-1/billing/comp' &&
@@ -735,7 +700,11 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(screen.getByText('bright-stars.sam.local')).toBeInTheDocument()
     expect(screen.getByText('SCHOOL_UPDATED')).toBeInTheDocument()
     expect(screen.getByText('42')).toBeInTheDocument()
-    expect(screen.getByText('Starter')).toBeInTheDocument()
+    expect(screen.getByText('Workspace & billing')).toBeInTheDocument()
+    expect(screen.getByText('Not required (free core workspace)')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Extend trial (days)')).not.toBeInTheDocument()
+    expect(screen.queryByText('Trial ends')).not.toBeInTheDocument()
+    expect(screen.getByText('Free')).toBeInTheDocument()
 
     // Toggle a module and save.
     const feesCheckbox = screen.getByRole('checkbox', { name: /Fees & payments/i })
@@ -760,21 +729,6 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
       })
     })
     expect(await screen.findByText('School modules updated.')).toBeInTheDocument()
-
-    // Extend trial.
-    const extendInput = screen.getByLabelText('Extend trial (days)')
-    await browser.clear(extendInput)
-    await browser.type(extendInput, '30')
-    await browser.click(screen.getByRole('button', { name: 'Extend trial' }))
-    await waitFor(() => {
-      const call = requests.find(
-        (request) =>
-          request.path === '/api/platform/schools/school-1/billing/extend-trial' &&
-          request.method === 'POST',
-      )
-      expect(call?.body).toEqual({ days: 30 })
-    })
-    expect(await screen.findByText('Trial extended.')).toBeInTheDocument()
 
     // Comp subscription.
     const compInput = screen.getByLabelText('Complimentary months')
@@ -811,16 +765,16 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(await screen.findByText('Pricing override saved.')).toBeInTheDocument()
   })
 
-  it('shows billing overview, filters invoices, marks an invoice paid and extends a trial', async () => {
+  it('shows billing overview, filters invoices, marks an invoice paid and applies a complimentary subscription', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     const overviewSchool: PlatformBillingOverviewSchool = {
       schoolId: 'school-1',
       schoolName: 'Bright Stars Academy',
       slug: 'bright-stars-academy',
-      plan: { code: 'starter', name: 'Starter' },
+      plan: { code: 'free', name: 'Free' },
       subscription: makeSubscription(),
       activeStudents: 12,
-      studentLimit: 200,
+      studentLimit: 30,
     }
     let invoices: PlatformBillingInvoice[] = [
       makePlatformInvoice(),
@@ -879,10 +833,10 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
         })
       }
       if (
-        request.path === '/api/platform/schools/school-1/billing/extend-trial' &&
+        request.path === '/api/platform/schools/school-1/billing/comp' &&
         request.method === 'POST'
       ) {
-        return jsonResponse({ subscription: makeSubscription() })
+        return jsonResponse({ subscription: makeSubscription({ comped: true }) })
       }
       throw new Error(`Unexpected request: ${request.method} ${request.path}`)
     })
@@ -891,8 +845,11 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     renderAt('/platform/billing')
 
     expect(await screen.findByRole('heading', { name: 'Billing' })).toBeInTheDocument()
+    expect(
+      await screen.findByText(/SAM is moving to pay-per-module pricing; module prices are placeholders/i),
+    ).toBeInTheDocument()
     expect(await screen.findByRole('link', { name: 'Bright Stars Academy' })).toBeInTheDocument()
-    expect(screen.getByText('12 / 200')).toBeInTheDocument()
+    expect(screen.getByText('12 / 30')).toBeInTheDocument()
     expect(await screen.findByText('INV-0001')).toBeInTheDocument()
     expect(screen.getByText('INV-0002')).toBeInTheDocument()
 
@@ -938,26 +895,27 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(await screen.findByText('Invoice marked as paid.')).toBeInTheDocument()
     await waitFor(() => expect(screen.getByText('No invoices found.')).toBeInTheDocument())
 
-    // Quick action: extend trial from overview.
+    // Quick action: apply a complimentary subscription from overview.
     const overviewRow = screen.getByRole('link', { name: 'Bright Stars Academy' }).closest('tr')!
-    await browser.click(within(overviewRow).getByRole('button', { name: 'Extend trial' }))
+    expect(within(overviewRow).queryByRole('button', { name: 'Extend trial' })).not.toBeInTheDocument()
+    await browser.click(within(overviewRow).getByRole('button', { name: 'Comp' }))
     const adjustDialog = await screen.findByRole('dialog', {
-      name: /extend trial — bright stars academy/i,
+      name: /comp subscription — bright stars academy/i,
     })
-    const daysInput = within(adjustDialog).getByLabelText('Extend trial (days)')
-    await browser.clear(daysInput)
-    await browser.type(daysInput, '21')
-    await browser.click(within(adjustDialog).getByRole('button', { name: 'Apply extension' }))
+    const monthsInput = within(adjustDialog).getByLabelText('Complimentary months')
+    await browser.clear(monthsInput)
+    await browser.type(monthsInput, '3')
+    await browser.click(within(adjustDialog).getByRole('button', { name: 'Apply comp' }))
 
     await waitFor(() => {
       const call = requests.find(
         (request) =>
-          request.path === '/api/platform/schools/school-1/billing/extend-trial' &&
+          request.path === '/api/platform/schools/school-1/billing/comp' &&
           request.method === 'POST',
       )
-      expect(call?.body).toEqual({ days: 21 })
+      expect(call?.body).toEqual({ months: 3 })
     })
-    expect(await screen.findByText('Trial extended.')).toBeInTheDocument()
+    expect(await screen.findByText('Complimentary subscription applied.')).toBeInTheDocument()
   })
 
   it('renders audit logs and applies school, action and pagination filters', async () => {

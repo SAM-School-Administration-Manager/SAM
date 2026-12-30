@@ -97,7 +97,6 @@ export type SignupInput = {
   password: string
   schoolName: string
   schoolSlug?: string
-  planCode?: string
 }
 
 export type LoginInput = {
@@ -1188,13 +1187,25 @@ export type PlanPublic = {
   sortOrder: number
 }
 
+export type ModulePricingPublic = {
+  key: string
+  name: string
+  description: string
+  highlights: string[]
+  pricePerTerm: number
+  pricePerYear: number
+  isPlaceholder: boolean
+  sortOrder: number
+}
+
 export type PublicPlansResponse = {
-  plans: PlanPublic[]
+  corePlan: PlanPublic
+  modules: ModulePricingPublic[]
   pricingPlaceholder: boolean
   pricingNote: string
 }
 
-export type SubscriptionStatus = 'TRIAL' | 'ACTIVE' | 'PAST_DUE' | 'GRACE' | 'CANCELED'
+export type SubscriptionStatus = 'ACTIVE' | 'PAST_DUE' | 'GRACE' | 'CANCELED'
 
 export type BillingCycle = 'TERM' | 'ANNUAL'
 
@@ -1206,7 +1217,6 @@ export type BillingSubscription = {
   billingCycle: BillingCycle
   currentPeriodStart: string
   currentPeriodEnd: string
-  trialEndsAt: string | null
   graceEndsAt: string | null
   cancelAtPeriodEnd: boolean
   discountPercent: number
@@ -1265,7 +1275,8 @@ export type BillingSummary = {
   pendingPlan: PlanPublic | null
   subscription: BillingSubscription
   usage: BillingUsage
-  plans: PlanPublic[]
+  corePlan: PlanPublic
+  modules: ModulePricingPublic[]
   invoices: BillingInvoice[]
   pricingNote: string
   renewalAmount: { TERM: number; ANNUAL: number }
@@ -1317,7 +1328,6 @@ export type PlatformSchoolSummary = {
   subscriptionStatus: SubscriptionStatus | null
   effectiveSubscriptionStatus: SubscriptionStatus | null
   currentPeriodEnd: string | null
-  trialEndsAt: string | null
   activeStudents: number
   studentLimit: number | null
   domainCount: number
@@ -1383,7 +1393,6 @@ export type PlatformCreateSchoolInput = {
   adminName: string
   adminEmail: string
   adminPassword?: string
-  planCode?: string
 }
 
 export type PlatformCreateSchoolResponse = {

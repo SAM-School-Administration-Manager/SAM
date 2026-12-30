@@ -298,12 +298,13 @@ describe('Logic hardening', () => {
     const platform = await createPlatformAdmin()
     const schoolId = admin.activeSchool.id
     const expiredAt = new Date(Date.now() - 10 * DAY_MS)
+    const starterPlan = await testPrisma.plan.findUniqueOrThrow({ where: { code: 'starter' } })
     await testPrisma.subscription.update({
       where: { schoolId },
       data: {
-        status: 'TRIAL',
-        trialEndsAt: expiredAt,
-        currentPeriodStart: new Date(expiredAt.getTime() - 14 * DAY_MS),
+        planId: starterPlan.id,
+        status: 'ACTIVE',
+        currentPeriodStart: new Date(expiredAt.getTime() - 90 * DAY_MS),
         currentPeriodEnd: expiredAt,
         graceEndsAt: null,
       },

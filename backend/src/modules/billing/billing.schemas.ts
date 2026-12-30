@@ -39,12 +39,6 @@ export const markInvoicePaidSchema = z.object({
 
 export type MarkInvoicePaidInput = z.infer<typeof markInvoicePaidSchema>
 
-export const extendTrialSchema = z.object({
-  days: z.number().int().min(1, 'Days must be at least 1').max(365, 'Days is too large'),
-})
-
-export type ExtendTrialInput = z.infer<typeof extendTrialSchema>
-
 export const compSubscriptionSchema = z.object({
   months: z
     .number()

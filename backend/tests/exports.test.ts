@@ -183,7 +183,7 @@ describe('Phase 8 — exports', () => {
     expect(fullPayload.site.pages.map((page: { slug: string }) => page.slug)).toContain(
       'draft-page',
     )
-    expect(fullPayload.billing.subscription.status).toBe('TRIAL')
+    expect(fullPayload.billing.subscription.status).toBe('ACTIVE')
     expect(fullText).not.toMatch(/passwordHash|tokenHash|refreshToken|accessToken|resetToken/)
     const adminUser = await testPrisma.user.findUniqueOrThrow({
       where: { id: admin.user.id },

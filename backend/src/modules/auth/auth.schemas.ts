@@ -27,7 +27,6 @@ export const signupSchema = z.object({
     .min(2, 'School name must be at least 2 characters')
     .max(120, 'School name is too long'),
   schoolSlug: schoolSlugSchema.optional(),
-  planCode: z.string().trim().toLowerCase().min(1).max(40).optional(),
 })
 
 export type SignupInput = z.infer<typeof signupSchema>

@@ -32,7 +32,7 @@ import {
 const PAGE_SIZE = 10
 
 type InvoiceStatusFilter = 'ALL' | BillingInvoiceStatus
-type AdjustKind = 'extend' | 'comp' | 'pricing'
+type AdjustKind = 'comp' | 'pricing'
 
 const PAYMENT_METHOD_LABELS: Record<string, string> = {
   PAYSTACK: 'Paystack',
@@ -48,19 +48,16 @@ const INVOICE_STATUS_LABELS: Record<string, string> = {
 }
 
 const ADJUST_TITLES: Record<AdjustKind, string> = {
-  extend: 'Extend trial',
   comp: 'Comp subscription',
   pricing: 'Pricing override',
 }
 
 const ADJUST_SUBMIT_LABELS: Record<AdjustKind, string> = {
-  extend: 'Apply extension',
   comp: 'Apply comp',
   pricing: 'Save pricing',
 }
 
 const ADJUST_SUCCESS_MESSAGES: Record<AdjustKind, string> = {
-  extend: 'Trial extended.',
   comp: 'Complimentary subscription applied.',
   pricing: 'Pricing override saved.',
 }
@@ -82,7 +79,6 @@ export function PlatformBillingPage() {
     school: PlatformBillingOverviewSchool
     kind: AdjustKind
   } | null>(null)
-  const [adjustDays, setAdjustDays] = useState('14')
   const [adjustMonths, setAdjustMonths] = useState('1')
   const [adjustDiscount, setAdjustDiscount] = useState('')
   const [adjustCustomPrice, setAdjustCustomPrice] = useState('')
@@ -121,12 +117,6 @@ export function PlatformBillingPage() {
       kind: AdjustKind
       body: Record<string, unknown>
     }) => {
-      if (kind === 'extend') {
-        return apiFetch(`/platform/schools/${schoolId}/billing/extend-trial`, {
-          method: 'POST',
-          body,
-        })
-      }
       if (kind === 'comp') {
         return apiFetch(`/platform/schools/${schoolId}/billing/comp`, {
           method: 'POST',
@@ -170,7 +160,6 @@ export function PlatformBillingPage() {
     setAdjust({ school, kind })
     adjustMutation.reset()
     const subscription = school.subscription
-    setAdjustDays('14')
     setAdjustMonths('1')
     setAdjustDiscount(
       subscription && subscription.discountPercent > 0 ? String(subscription.discountPercent) : '',
@@ -195,15 +184,6 @@ export function PlatformBillingPage() {
     event.preventDefault()
     if (!adjust) return
     const { school, kind } = adjust
-    if (kind === 'extend') {
-      const days = Number(adjustDays)
-      if (!Number.isFinite(days) || days <= 0) {
-        toast.error('Enter a positive number of days.')
-        return
-      }
-      adjustMutation.mutate({ schoolId: school.schoolId, kind, body: { days: Math.round(days) } })
-      return
-    }
     if (kind === 'comp') {
       const months = Number(adjustMonths)
       if (!Number.isFinite(months) || months <= 0) {
@@ -277,8 +257,9 @@ export function PlatformBillingPage() {
           aria-hidden="true"
         />
         <span>
-          Pricing is placeholder and awaiting final plan configuration. Confirm bank transfers
-          before marking invoices as paid.
+          SAM is moving to pay-per-module pricing; module prices are placeholders while final
+          pricing and limits are confirmed. Legacy subscription invoices remain available for
+          reconciliation — confirm bank transfers before marking invoices as paid.
         </span>
       </div>
 
@@ -373,13 +354,6 @@ export function PlatformBillingPage() {
                       </td>
                       <td className="py-md">
                         <div className="flex flex-wrap items-center justify-end gap-xs">
-                          <button
-                            type="button"
-                            onClick={() => openAdjust(school, 'extend')}
-                            className={platformSmallButtonClass}
-                          >
-                            Extend trial
-                          </button>
                           <button
                             type="button"
                             onClick={() => openAdjust(school, 'comp')}
@@ -563,21 +537,6 @@ export function PlatformBillingPage() {
                   ? adjustMutation.error.message
                   : 'Could not update billing.'}
               </Alert>
-            )}
-            {adjust.kind === 'extend' && (
-              <div className="flex flex-col gap-xs">
-                <label htmlFor="billing-adjust-days" className="font-label text-label-md text-on-surface">
-                  Extend trial (days)
-                </label>
-                <input
-                  id="billing-adjust-days"
-                  type="number"
-                  min={1}
-                  value={adjustDays}
-                  onChange={(event) => setAdjustDays(event.target.value)}
-                  className={platformInputClass}
-                />
-              </div>
             )}
             {adjust.kind === 'comp' && (
               <div className="flex flex-col gap-xs">

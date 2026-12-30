@@ -164,12 +164,13 @@ export function InvoicesPanel({
   const [payError, setPayError] = useState<string | null>(null)
   const [payingInvoiceId, setPayingInvoiceId] = useState<string | null>(null)
   const [receiptInvoice, setReceiptInvoice] = useState<BillingInvoice | null>(null)
+  const isCore = summary.corePlan.id === summary.plan.id
 
   const createInvoiceMutation = useMutation({
     mutationFn: () =>
       apiFetch<{ invoice: BillingInvoice }>(`/schools/${schoolId}/billing/invoices`, {
         method: 'POST',
-        body: { billingCycle, planCode: summary.plan.code },
+        body: { billingCycle },
       }),
     onSuccess: (result) => {
       setNotice({
@@ -225,54 +226,59 @@ export function InvoicesPanel({
     >
       <div>
         <h2 id="billing-invoices-heading" className="font-title text-title-lg text-on-surface">
-          Renewals &amp; invoices
+          Invoices &amp; receipts
         </h2>
         <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Create an invoice for the next billing period and pay online with Paystack. Pay by bank
-          transfer and SAM will mark your invoice paid once confirmed.
+          {isCore
+            ? 'Your free core workspace does not require payment. Invoices and receipts for paid modules or legacy plans will appear here.'
+            : 'Create an invoice for the next billing period and pay online with Paystack. Pay by bank transfer and SAM will mark your invoice paid once confirmed.'}
         </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-md rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md">
-        <label className="flex min-w-[180px] flex-col gap-xs">
-          <span className="font-label text-label-md text-on-surface">Billing cycle</span>
-          <select
-            aria-label="Billing cycle"
-            value={billingCycle}
-            onChange={(event) => setBillingCycle(event.target.value as BillingCycle)}
-            className={inputClass}
+      {!isCore && (
+        <div className="flex flex-wrap items-end gap-md rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md">
+          <label className="flex min-w-[180px] flex-col gap-xs">
+            <span className="font-label text-label-md text-on-surface">Billing cycle</span>
+            <select
+              aria-label="Billing cycle"
+              value={billingCycle}
+              onChange={(event) => setBillingCycle(event.target.value as BillingCycle)}
+              className={inputClass}
+            >
+              <option value="TERM">Per term (TERM)</option>
+              <option value="ANNUAL">Per year (ANNUAL)</option>
+            </select>
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null)
+              createInvoiceMutation.mutate()
+            }}
+            disabled={createInvoiceMutation.isPending}
+            className={primaryButtonClass}
           >
-            <option value="TERM">Per term (TERM)</option>
-            <option value="ANNUAL">Per year (ANNUAL)</option>
-          </select>
-        </label>
-        <button
-          type="button"
-          onClick={() => {
-            setNotice(null)
-            createInvoiceMutation.mutate()
-          }}
-          disabled={createInvoiceMutation.isPending}
-          className={primaryButtonClass}
-        >
-          {createInvoiceMutation.isPending ? 'Creating invoice…' : 'Create invoice'}
-        </button>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Renewal amount:{' '}
-          <span className="font-label text-on-surface">
-            {billingCycle === 'TERM'
-              ? `${formatNaira(summary.renewalAmount.TERM)} per term`
-              : `${formatNaira(summary.renewalAmount.ANNUAL)} per year`}
-          </span>
-        </p>
-      </div>
+            {createInvoiceMutation.isPending ? 'Creating invoice…' : 'Create invoice'}
+          </button>
+          <p className="font-body text-body-sm text-on-surface-variant">
+            Renewal amount:{' '}
+            <span className="font-label text-on-surface">
+              {billingCycle === 'TERM'
+                ? `${formatNaira(summary.renewalAmount.TERM)} per term`
+                : `${formatNaira(summary.renewalAmount.ANNUAL)} per year`}
+            </span>
+          </p>
+        </div>
+      )}
 
       {notice && <Alert tone={notice.tone}>{notice.text}</Alert>}
       {payError && <Alert>{payError}</Alert>}
 
       {invoices.length === 0 ? (
         <p className="rounded-xl border border-dashed border-outline-variant bg-surface-container-low/50 px-md py-lg text-center font-body text-body-md text-on-surface-variant">
-          No invoices yet. Create your invoice above to pay for the next term or year.
+          {isCore
+            ? 'No invoices yet. Your free core workspace does not require payment.'
+            : 'No invoices yet. Create your invoice above to pay for the next term or year.'}
         </p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-outline-variant/70">

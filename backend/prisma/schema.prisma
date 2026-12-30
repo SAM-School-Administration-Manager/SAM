@@ -84,7 +84,6 @@ model School {
 }
 
 enum SubscriptionStatus {
-  TRIAL
   ACTIVE
   PAST_DUE
   GRACE
@@ -141,11 +140,10 @@ model Subscription {
   id                 String             @id @default(cuid())
   schoolId           String             @unique
   planId             String
-  status             SubscriptionStatus @default(TRIAL)
+  status             SubscriptionStatus @default(ACTIVE)
   billingCycle       BillingCycle       @default(TERM)
   currentPeriodStart DateTime
   currentPeriodEnd   DateTime
-  trialEndsAt        DateTime?
   graceEndsAt        DateTime?
   pendingPlanId      String?
   cancelAtPeriodEnd  Boolean            @default(false)

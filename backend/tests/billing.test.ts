@@ -152,125 +152,91 @@ describe('Phase 7 — billing & plan enforcement', () => {
     resetMockPaystackTransactions()
   })
 
-  it('serves placeholder plans publicly, starts a 14-day Starter trial on signup, and backfills existing schools', async () => {
+  it('serves the module pricing catalog publicly and starts signups on the active free core workspace', async () => {
     const plansRes = await request(app).get('/api/public/plans')
     expect(plansRes.status).toBe(200)
     expect(plansRes.body.pricingPlaceholder).toBe(true)
     expect(typeof plansRes.body.pricingNote).toBe('string')
-    expect(plansRes.body.plans).toHaveLength(4)
-    expect(plansRes.body.plans.map((p: { code: string }) => p.code)).toEqual([
-      'free',
-      'starter',
-      'growth',
-      'pro',
-    ])
-    const starter = plansRes.body.plans.find((p: { code: string }) => p.code === 'starter')
-    expect(starter).toMatchObject({
-      name: 'Starter',
-      pricePerTerm: 50000,
-      pricePerYear: 500000,
-      studentMax: 150,
-      isCustomPricing: false,
-      features: {
-        customDomain: true,
-        feePayments: true,
-        branding: true,
-        smsCreditsAllowance: 200,
-      },
-    })
-    const free = plansRes.body.plans.find((p: { code: string }) => p.code === 'free')
-    expect(free).toMatchObject({
+    expect(plansRes.body.corePlan).toMatchObject({
+      code: 'free',
       pricePerTerm: 0,
       studentMax: 30,
       features: { customDomain: false, smsCreditsAllowance: 0 },
     })
-    const pro = plansRes.body.plans.find((p: { code: string }) => p.code === 'pro')
-    expect(pro).toMatchObject({ studentMax: null, isCustomPricing: true })
+    expect(plansRes.body.modules).toHaveLength(6)
+    expect(plansRes.body.modules.map((module: { key: string }) => module.key)).toEqual([
+      'results',
+      'fees',
+      'announcements',
+      'admissions',
+      'timetable',
+      'website',
+    ])
+    for (const module of plansRes.body.modules) {
+      expect(module).toMatchObject({ isPlaceholder: true })
+      expect(module.pricePerTerm).toBeGreaterThan(0)
+      expect(module.pricePerYear).toBeGreaterThan(0)
+      expect(module.highlights.length).toBeGreaterThan(0)
+    }
 
     const admin = await createAdmin()
     const subscription = await getSubscription(admin.activeSchool.id)
-    expect(subscription.status).toBe('TRIAL')
+    expect(subscription.status).toBe('ACTIVE')
     expect(subscription.billingCycle).toBe('TERM')
-    expect(subscription.plan.code).toBe('starter')
-    expect(subscription.trialEndsAt).not.toBeNull()
-    const trialDays = (subscription.trialEndsAt!.getTime() - Date.now()) / DAY_MS
-    expect(trialDays).toBeGreaterThan(13.9)
-    expect(trialDays).toBeLessThanOrEqual(14.01)
-    expect(subscription.currentPeriodEnd.getTime()).toBe(subscription.trialEndsAt!.getTime())
+    expect(subscription.plan.code).toBe('free')
+    expect(subscription).not.toHaveProperty('trialEndsAt')
 
     const summary = await request(app)
       .get(`${base(admin)}/billing`)
       .set(auth(admin.accessToken))
     expect(summary.status).toBe(200)
     expect(summary.body).toMatchObject({
-      plan: { code: 'starter', studentMax: 150 },
+      plan: { code: 'free', studentMax: 30 },
       pendingPlan: null,
-      usage: { activeStudents: 0, studentLimit: 150, studentUsagePercent: 0 },
+      usage: { activeStudents: 0, studentLimit: 30, studentUsagePercent: 0 },
       invoices: [],
-      renewalAmount: { TERM: 50000, ANNUAL: 500000 },
+      renewalAmount: { TERM: 0, ANNUAL: 0 },
     })
     expect(summary.body.pricingNote).toBe(plansRes.body.pricingNote)
-    expect(summary.body.plans).toHaveLength(4)
+    expect(summary.body.corePlan.code).toBe('free')
+    expect(summary.body.modules).toEqual(plansRes.body.modules)
     expect(summary.body.subscription).toMatchObject({
-      status: 'TRIAL',
-      effectiveStatus: 'TRIAL',
+      status: 'ACTIVE',
+      effectiveStatus: 'ACTIVE',
       readOnly: false,
       cancelAtPeriodEnd: false,
       discountPercent: 0,
       comped: false,
     })
-    expect(summary.body.daysUntilRenewal).toBe(14)
+    expect(summary.body.daysUntilRenewal).toBe(0)
 
     // Existing schools without a subscription are backfilled additively.
     const legacy = await testPrisma.school.create({
       data: { name: 'Legacy School', slug: 'legacy-school' },
     })
     const backfilled = await ensureSchoolSubscription(legacy.id)
-    expect(backfilled.status).toBe('TRIAL')
+    expect(backfilled.status).toBe('ACTIVE')
     const legacySub = await getSubscription(legacy.id)
-    expect(legacySub.plan.code).toBe('starter')
-    const legacyDays = (legacySub.trialEndsAt!.getTime() - Date.now()) / DAY_MS
-    expect(legacyDays).toBeGreaterThan(13.9)
-    expect(legacyDays).toBeLessThanOrEqual(14.01)
+    expect(legacySub.plan.code).toBe('free')
     const again = await ensureSchoolSubscription(legacy.id)
     expect(again.id).toBe(backfilled.id)
   })
 
-  it('honours a selected paid plan on signup and falls back to Starter for custom or unknown plans', async () => {
-    const growthSignup = await request(app).post('/api/auth/signup').send({
-      name: 'Growth Admin',
-      email: 'growth@example.com',
-      password: PASSWORD,
-      schoolName: 'Growth Academy',
-      planCode: 'growth',
-    })
-    expect(growthSignup.status).toBe(201)
-    const growthSchoolId = growthSignup.body.activeSchool.id as string
-    const growthSub = await getSubscription(growthSchoolId)
-    expect(growthSub.status).toBe('TRIAL')
-    expect(growthSub.plan.code).toBe('growth')
-
-    const proSignup = await request(app).post('/api/auth/signup').send({
-      name: 'Pro Admin',
-      email: 'pro@example.com',
-      password: PASSWORD,
-      schoolName: 'Pro Academy',
-      planCode: 'pro',
-    })
-    expect(proSignup.status).toBe(201)
-    const proSub = await getSubscription(proSignup.body.activeSchool.id as string)
-    expect(proSub.plan.code).toBe('starter')
-
-    const unknownSignup = await request(app).post('/api/auth/signup').send({
-      name: 'Unknown Admin',
-      email: 'unknown@example.com',
-      password: PASSWORD,
-      schoolName: 'Unknown Academy',
-      planCode: 'does-not-exist',
-    })
-    expect(unknownSignup.status).toBe(201)
-    const unknownSub = await getSubscription(unknownSignup.body.activeSchool.id as string)
-    expect(unknownSub.plan.code).toBe('starter')
+  it('always starts new signups on the active free workspace regardless of legacy plan selection', async () => {
+    for (const [index, planCode] of ['growth', 'pro', 'does-not-exist'].entries()) {
+      const signup = await request(app).post('/api/auth/signup').send({
+        name: `Admin ${index}`,
+        email: `signup${index}@example.com`,
+        password: PASSWORD,
+        schoolName: `Signup Academy ${index}`,
+        planCode,
+      })
+      expect(signup.status).toBe(201)
+      const sub = await getSubscription(signup.body.activeSchool.id as string)
+      expect(sub.status).toBe('ACTIVE')
+      expect(sub.plan.code).toBe('free')
+      expect(sub.pendingPlanId).toBeNull()
+    }
   })
 
   it('enforces student caps across student creation, bulk import and admission acceptance', async () => {
@@ -370,6 +336,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
 
   it('gates custom domains behind the plan feature flag', async () => {
     const admin = await createAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
 
     const allowed = await request(app)
       .post(`${base(admin)}/domains`)
@@ -401,6 +368,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
   it('lets a platform admin record a bank transfer, activates the subscription, and blocks replays', async () => {
     const admin = await createAdmin()
     const platform = await createPlatformAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
 
     const overview = await request(app)
       .get('/api/platform/billing/overview')
@@ -414,7 +382,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
       plan: { code: 'starter', name: 'Starter' },
       activeStudents: 0,
       studentLimit: 150,
-      subscription: { status: 'TRIAL', readOnly: false },
+      subscription: { status: 'ACTIVE', readOnly: false },
     })
 
     // Non-platform users cannot use platform endpoints.
@@ -482,7 +450,6 @@ describe('Phase 7 — billing & plan enforcement', () => {
       effectiveStatus: 'ACTIVE',
       readOnly: false,
       billingCycle: 'TERM',
-      trialEndsAt: null,
       graceEndsAt: null,
     })
 
@@ -540,6 +507,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
   it('settles billing invoices via Paystack mock initialize/verify and signed webhooks without double extending', async () => {
     const admin = await createAdmin()
     const platform = await createPlatformAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
 
     const firstInvoice = (await createInvoice(admin)).body.invoice
     const init = await request(app)
@@ -697,7 +665,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
     expect(upgrade.status).toBe(200)
     expect(upgrade.body.plan).toMatchObject({ code: 'growth', name: 'Growth' })
     expect(upgrade.body.pendingPlan).toBeNull()
-    expect(upgrade.body.subscription.status).toBe('TRIAL')
+    expect(upgrade.body.subscription.status).toBe('ACTIVE')
     expect((await getSubscription(admin.activeSchool.id)).plan.code).toBe('growth')
 
     const downgrade = await request(app)
@@ -758,9 +726,10 @@ describe('Phase 7 — billing & plan enforcement', () => {
     ).toBe(1)
   })
 
-  it('applies discounts, custom pricing, trial extensions and comps through platform controls', async () => {
+  it('applies discounts, custom pricing and comps through platform controls', async () => {
     const admin = await createAdmin()
     const platform = await createPlatformAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
 
     const discounted = await request(app)
       .patch(`/api/platform/schools/${admin.activeSchool.id}/billing/pricing`)
@@ -837,30 +806,20 @@ describe('Phase 7 — billing & plan enforcement', () => {
     })
     expect(pricingAudit.length).toBe(2)
 
-    // School admins cannot call platform pricing or trial controls.
+    // School admins cannot call platform pricing controls.
     const schoolAttempt = await request(app)
       .patch(`/api/platform/schools/${admin.activeSchool.id}/billing/pricing`)
       .set(auth(admin.accessToken))
       .send({ discountPercent: 50 })
     expect(schoolAttempt.status).toBe(403)
 
-    // Extend trial and comp subscription.
+    // Trial extension is gone from the product.
     const other = await createAdmin('other@example.com', 'Other School')
-    const before = await getSubscription(other.activeSchool.id)
-    const extended = await request(app)
+    const extendTrial = await request(app)
       .post(`/api/platform/schools/${other.activeSchool.id}/billing/extend-trial`)
       .set(auth(platform.token))
       .send({ days: 5 })
-    expect(extended.status).toBe(200)
-    expect(extended.body.subscription.status).toBe('TRIAL')
-    const afterExtend = await getSubscription(other.activeSchool.id)
-    expect(afterExtend.trialEndsAt!.getTime() - before.trialEndsAt!.getTime()).toBe(5 * DAY_MS)
-    expect(afterExtend.currentPeriodEnd.getTime()).toBe(afterExtend.trialEndsAt!.getTime())
-    expect(
-      await testPrisma.auditLog.count({
-        where: { schoolId: other.activeSchool.id, action: 'billing.trial_extended' },
-      }),
-    ).toBe(1)
+    expect(extendTrial.status).toBe(404)
 
     const comped = await request(app)
       .post(`/api/platform/schools/${other.activeSchool.id}/billing/comp`)
@@ -871,7 +830,6 @@ describe('Phase 7 — billing & plan enforcement', () => {
       status: 'ACTIVE',
       effectiveStatus: 'ACTIVE',
       comped: true,
-      trialEndsAt: null,
       graceEndsAt: null,
     })
     const afterComp = await getSubscription(other.activeSchool.id)
@@ -901,6 +859,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
   it('allows writes inside the 7-day past-due grace window but blocks them once in GRACE read-only', async () => {
     const admin = await createAdmin()
     const platform = await createPlatformAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
     const now = Date.now()
 
     // PAST_DUE inside the 7-day grace window: writes still allowed.
@@ -908,7 +867,6 @@ describe('Phase 7 — billing & plan enforcement', () => {
       where: { schoolId: admin.activeSchool.id },
       data: {
         status: 'ACTIVE',
-        trialEndsAt: null,
         currentPeriodStart: new Date(now - 12 * DAY_MS),
         currentPeriodEnd: new Date(now - 2 * DAY_MS),
         graceEndsAt: null,
@@ -931,7 +889,6 @@ describe('Phase 7 — billing & plan enforcement', () => {
       where: { schoolId: admin.activeSchool.id },
       data: {
         status: 'ACTIVE',
-        trialEndsAt: null,
         currentPeriodStart: new Date(now - 20 * DAY_MS),
         currentPeriodEnd: new Date(now - 8 * DAY_MS),
         graceEndsAt: null,
@@ -1008,8 +965,9 @@ describe('Phase 7 — billing & plan enforcement', () => {
     expect(resumed.status).toBe(201)
   })
 
-  it('enqueues deduplicated renewal reminders at 14/7/1 days for admins and MGT emails', async () => {
+  it('enqueues deduplicated renewal reminders at 14/7/1 days for paid plans for admins and MGT emails', async () => {
     const admin = await createAdmin()
+    await setSubscriptionPlan(admin.activeSchool.id, 'starter')
     const schoolId = admin.activeSchool.id
     const now = new Date()
 
@@ -1017,7 +975,6 @@ describe('Phase 7 — billing & plan enforcement', () => {
       where: { schoolId },
       data: {
         status: 'ACTIVE',
-        trialEndsAt: null,
         currentPeriodStart: new Date(now.getTime() - 83 * DAY_MS),
         currentPeriodEnd: new Date(now.getTime() + 7 * DAY_MS),
         graceEndsAt: null,
@@ -1095,6 +1052,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
   it('enforces billing role guards and tenant isolation across schools and payment endpoints', async () => {
     const adminA = await createAdmin('admina@example.com', 'School A')
     const adminB = await createAdmin('adminb@example.com', 'School B')
+    await setSubscriptionPlan(adminA.activeSchool.id, 'starter')
     const staffA = await createStaff(adminA)
     const studentA = await createStudentUser(adminA)
     const platform = await createPlatformAdmin()
@@ -1155,7 +1113,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
       overview.body.schools.find(
         (entry: { schoolId: string }) => entry.schoolId === adminB.activeSchool.id,
       ),
-    ).toMatchObject({ schoolName: 'School B', subscription: { status: 'TRIAL' } })
+    ).toMatchObject({ schoolName: 'School B', subscription: { status: 'ACTIVE' } })
 
     // Plans remain seeded idempotently after repeated calls.
     await ensureDefaultPlans()

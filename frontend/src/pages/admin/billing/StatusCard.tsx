@@ -12,13 +12,11 @@ import {
 } from './utils'
 
 function statusCopy(summary: BillingSummary): string {
+  if (summary.corePlan.id === summary.plan.id) {
+    return 'Active free core workspace — no renewal required. Add paid modules when final module pricing is configured.'
+  }
   const { subscription } = summary
   const status = subscription.effectiveStatus
-  if (status === 'TRIAL') {
-    const endsAt = subscription.trialEndsAt ?? subscription.currentPeriodEnd
-    const days = Math.max(0, summary.daysUntilRenewal)
-    return `Trial ends ${formatDateOnly(endsAt)} — ${days} ${days === 1 ? 'day' : 'days'} left.`
-  }
   if (status === 'ACTIVE') {
     return `Renews ${formatDateOnly(subscription.currentPeriodEnd)} (${subscription.billingCycle.toLowerCase()}).`
   }
@@ -43,6 +41,7 @@ export function StatusCard({
   const queryClient = useQueryClient()
   const { plan, pendingPlan, subscription } = summary
   const status = subscription.effectiveStatus
+  const isCore = summary.corePlan.id === plan.id
 
   const cancelMutation = useMutation({
     mutationFn: (cancelAtPeriodEnd: boolean) =>
@@ -63,7 +62,7 @@ export function StatusCard({
       <div className="flex flex-wrap items-start justify-between gap-md">
         <div className="flex flex-col gap-xs">
           <p className="font-label text-label-sm uppercase text-on-surface-variant">
-            Current plan
+            {isCore ? 'Current workspace' : 'Current plan'}
           </p>
           <h2
             id="billing-status-heading"
@@ -138,7 +137,7 @@ export function StatusCard({
         </div>
       )}
 
-      {subscription.cancelAtPeriodEnd && (
+      {!isCore && subscription.cancelAtPeriodEnd && (
         <div className="rounded-xl border border-outline-variant bg-surface-container-low px-md py-sm font-body text-body-sm text-on-surface-variant">
           Subscription cancels at the end of the current period (
           {formatDateOnly(subscription.currentPeriodEnd)}).
@@ -155,27 +154,29 @@ export function StatusCard({
         </Alert>
       )}
 
-      <div className="flex flex-wrap items-center gap-sm border-t border-outline-variant/60 pt-md">
-        {subscription.cancelAtPeriodEnd ? (
-          <button
-            type="button"
-            onClick={() => cancelMutation.mutate(false)}
-            disabled={cancelMutation.isPending}
-            className={primaryButtonClass}
-          >
-            {cancelMutation.isPending ? 'Resuming…' : 'Resume subscription'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => cancelMutation.mutate(true)}
-            disabled={cancelMutation.isPending || subscription.status === 'CANCELED'}
-            className={secondaryButtonClass}
-          >
-            {cancelMutation.isPending ? 'Updating…' : 'Cancel at period end'}
-          </button>
-        )}
-      </div>
+      {!isCore && (
+        <div className="flex flex-wrap items-center gap-sm border-t border-outline-variant/60 pt-md">
+          {subscription.cancelAtPeriodEnd ? (
+            <button
+              type="button"
+              onClick={() => cancelMutation.mutate(false)}
+              disabled={cancelMutation.isPending}
+              className={primaryButtonClass}
+            >
+              {cancelMutation.isPending ? 'Resuming…' : 'Resume subscription'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => cancelMutation.mutate(true)}
+              disabled={cancelMutation.isPending || subscription.status === 'CANCELED'}
+              className={secondaryButtonClass}
+            >
+              {cancelMutation.isPending ? 'Updating…' : 'Cancel at period end'}
+            </button>
+          )}
+        </div>
+      )}
     </section>
   )
 }

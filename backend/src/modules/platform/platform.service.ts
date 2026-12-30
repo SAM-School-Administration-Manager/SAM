@@ -7,13 +7,12 @@ import { hashPassword } from '../../lib/password.js'
 import { prisma } from '../../lib/prisma.js'
 import { resolveModules, type SchoolModules } from '../../lib/schoolModules.js'
 import { checkSlugAvailability, generateAvailableSlug } from '../../lib/slug.js'
-import { ensureDefaultPlans, serializePlan } from '../billing/billing.plans.js'
+import { ensureDefaultPlans, isFreePlan, serializePlan } from '../billing/billing.plans.js'
 import {
   addDays,
+  ensureSchoolSubscription,
   GRACE_DAYS,
   serializeSubscription,
-  TERM_DAYS,
-  TRIAL_DAYS,
 } from '../billing/billing.service.js'
 import { createDefaultSitePages } from '../site/site.defaults.js'
 import type {
@@ -49,22 +48,17 @@ function serializeAuditLog(log: AuditLogWithRelations) {
 }
 
 export function computeEffectiveSubscriptionStatus(
-  subscription: Pick<
-    Subscription,
-    'status' | 'trialEndsAt' | 'currentPeriodEnd' | 'graceEndsAt'
-  >,
+  subscription: Pick<Subscription, 'status' | 'currentPeriodEnd' | 'graceEndsAt'>,
   now: Date = new Date(),
+  freePlan = false,
 ): Subscription['status'] {
+  if (freePlan) return 'ACTIVE'
   let status = subscription.status
-  if (status === 'TRIAL') {
-    const anchor = subscription.trialEndsAt ?? subscription.currentPeriodEnd
-    if (anchor.getTime() < now.getTime()) status = 'PAST_DUE'
-  } else if (status === 'ACTIVE') {
+  if (status === 'ACTIVE') {
     if (subscription.currentPeriodEnd.getTime() < now.getTime()) status = 'PAST_DUE'
   }
   if (status === 'PAST_DUE') {
-    const anchor = subscription.trialEndsAt ?? subscription.currentPeriodEnd
-    const graceEndsAt = subscription.graceEndsAt ?? addDays(anchor, GRACE_DAYS)
+    const graceEndsAt = subscription.graceEndsAt ?? addDays(subscription.currentPeriodEnd, GRACE_DAYS)
     if (now.getTime() > graceEndsAt.getTime()) status = 'GRACE'
   }
   return status
@@ -134,10 +128,9 @@ export async function listPlatformSchools(query: ListPlatformSchoolsQuery) {
         plan: plan ? { code: plan.code, name: plan.name } : null,
         subscriptionStatus: subscription?.status ?? null,
         effectiveSubscriptionStatus: subscription
-          ? computeEffectiveSubscriptionStatus(subscription, now)
+          ? computeEffectiveSubscriptionStatus(subscription, now, plan ? isFreePlan(plan) : false)
           : null,
         currentPeriodEnd: subscription?.currentPeriodEnd ?? null,
-        trialEndsAt: subscription?.trialEndsAt ?? null,
         activeStudents: countMap.get(school.id) ?? 0,
         studentLimit: plan?.studentMax ?? null,
         domainCount: school._count.domains,
@@ -249,15 +242,6 @@ export async function createPlatformSchool(
     slug = await generateAvailableSlug(prisma, input.name)
   }
 
-  const plans = await ensureDefaultPlans()
-  let selectedPlan = null
-  if (input.planCode) {
-    selectedPlan = await prisma.plan.findUnique({ where: { code: input.planCode } })
-    if (!selectedPlan || !selectedPlan.isActive) {
-      throw new AppError(404, 'PLAN_NOT_FOUND', 'Plan not found')
-    }
-  }
-
   const generatedPassword = input.adminPassword ? null : generateInitialPassword()
   const rawPassword = input.adminPassword ?? generatedPassword!
   const passwordHash = await hashPassword(rawPassword)
@@ -288,34 +272,8 @@ export async function createPlatformSchool(
       })
       await createDefaultSitePages(tx, school.id, school.name)
 
-      const now = new Date()
-      if (selectedPlan) {
-        const currentPeriodEnd = addDays(now, TERM_DAYS)
-        await tx.subscription.create({
-          data: {
-            schoolId: school.id,
-            planId: selectedPlan.id,
-            status: 'ACTIVE',
-            billingCycle: 'TERM',
-            currentPeriodStart: now,
-            currentPeriodEnd,
-            trialEndsAt: null,
-          },
-        })
-      } else {
-        const trialEndsAt = addDays(now, TRIAL_DAYS)
-        await tx.subscription.create({
-          data: {
-            schoolId: school.id,
-            planId: plans.starter!.id,
-            status: 'TRIAL',
-            billingCycle: 'TERM',
-            currentPeriodStart: now,
-            currentPeriodEnd: trialEndsAt,
-            trialEndsAt,
-          },
-        })
-      }
+      const plans = await ensureDefaultPlans(tx)
+      await ensureSchoolSubscription(school.id, tx)
 
       await recordAudit(tx, {
         schoolId: school.id,
@@ -326,8 +284,8 @@ export async function createPlatformSchool(
         metadata: {
           slug: school.slug,
           adminEmail: admin.email,
-          planCode: selectedPlan?.code ?? 'starter',
-          subscriptionStatus: selectedPlan ? 'ACTIVE' : 'TRIAL',
+          planCode: plans.free!.code,
+          subscriptionStatus: 'ACTIVE',
           initialPasswordGenerated: Boolean(generatedPassword),
         },
       })

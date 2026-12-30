@@ -6,7 +6,6 @@ export function apiErrorMessage(error: unknown, fallback: string): string {
 }
 
 export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
-  TRIAL: 'Trial',
   ACTIVE: 'Active',
   PAST_DUE: 'Past due',
   GRACE: 'Grace period',
@@ -14,7 +13,6 @@ export const SUBSCRIPTION_STATUS_LABELS: Record<SubscriptionStatus, string> = {
 }
 
 export const SUBSCRIPTION_STATUS_TONES: Record<SubscriptionStatus, string> = {
-  TRIAL: 'bg-secondary/20 text-on-surface',
   ACTIVE: 'bg-success/10 text-success',
   PAST_DUE: 'bg-error/10 text-error',
   GRACE: 'bg-error/10 text-error',
