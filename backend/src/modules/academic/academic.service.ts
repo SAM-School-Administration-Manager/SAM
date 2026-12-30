@@ -29,6 +29,32 @@ async function ensureSessionBelongsToSchool(schoolId: string, sessionId: string)
   }
 }
 
+async function assertTermsUnused(
+  termIds: string[],
+  code: 'SESSION_IN_USE' | 'TERM_IN_USE',
+) {
+  if (termIds.length === 0) return
+  const where = { termId: { in: termIds } }
+  const [scores, summaries, publications, feeItems, invoices] = await Promise.all([
+    prisma.score.count({ where }),
+    prisma.resultSummary.count({ where }),
+    prisma.resultPublication.count({ where }),
+    prisma.feeItem.count({ where }),
+    prisma.invoice.count({ where }),
+  ])
+  const references = { scores, resultSummaries: summaries, resultPublications: publications, feeItems, invoices }
+  if (Object.values(references).some((count) => count > 0)) {
+    throw new AppError(
+      409,
+      code,
+      code === 'SESSION_IN_USE'
+        ? 'This session contains terms with academic records, fees or invoices and cannot be deleted'
+        : 'This term has academic records, fees or invoices and cannot be deleted',
+      { references },
+    )
+  }
+}
+
 export async function listSessions(schoolId: string) {
   return prisma.academicSession.findMany({
     where: { schoolId },
@@ -69,10 +95,18 @@ export async function updateSession(
 }
 
 export async function deleteSession(schoolId: string, sessionId: string) {
-  const result = await prisma.academicSession.deleteMany({ where: { id: sessionId, schoolId } })
-  if (result.count === 0) {
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionId, schoolId },
+    select: { id: true, terms: { select: { id: true } } },
+  })
+  if (!session) {
     throw new AppError(404, 'SESSION_NOT_FOUND', 'Academic session not found')
   }
+  await assertTermsUnused(
+    session.terms.map((term) => term.id),
+    'SESSION_IN_USE',
+  )
+  await prisma.academicSession.delete({ where: { id: session.id } })
 }
 
 export async function createTerm(schoolId: string, input: CreateTermInput) {
@@ -123,10 +157,15 @@ export async function updateTerm(schoolId: string, termId: string, input: Update
 }
 
 export async function deleteTerm(schoolId: string, termId: string) {
-  const result = await prisma.term.deleteMany({ where: { id: termId, schoolId } })
-  if (result.count === 0) {
+  const term = await prisma.term.findFirst({
+    where: { id: termId, schoolId },
+    select: { id: true },
+  })
+  if (!term) {
     throw new AppError(404, 'TERM_NOT_FOUND', 'Term not found')
   }
+  await assertTermsUnused([term.id], 'TERM_IN_USE')
+  await prisma.term.delete({ where: { id: term.id } })
 }
 
 export async function listClasses(schoolId: string) {
@@ -155,10 +194,46 @@ export async function updateClass(schoolId: string, classId: string, input: Upda
 }
 
 export async function deleteClass(schoolId: string, classId: string) {
-  const result = await prisma.classArm.deleteMany({ where: { id: classId, schoolId } })
-  if (result.count === 0) {
+  const existing = await prisma.classArm.findFirst({
+    where: { id: classId, schoolId },
+    select: { id: true },
+  })
+  if (!existing) {
     throw new AppError(404, 'CLASS_NOT_FOUND', 'Class not found')
   }
+  const where = { classArmId: existing.id }
+  const [students, scores, summaries, publications, feeItems, admissions, slots, assignments, announcements] =
+    await Promise.all([
+      prisma.studentProfile.count({ where }),
+      prisma.score.count({ where }),
+      prisma.resultSummary.count({ where }),
+      prisma.resultPublication.count({ where }),
+      prisma.feeItem.count({ where }),
+      prisma.admissionApplication.count({ where: { classAppliedId: existing.id } }),
+      prisma.timetableSlot.count({ where }),
+      prisma.teachingAssignment.count({ where }),
+      prisma.announcement.count({ where }),
+    ])
+  const references = {
+    students,
+    scores,
+    resultSummaries: summaries,
+    resultPublications: publications,
+    feeItems,
+    admissions,
+    timetableSlots: slots,
+    teachingAssignments: assignments,
+    announcements,
+  }
+  if (Object.values(references).some((count) => count > 0)) {
+    throw new AppError(
+      409,
+      'CLASS_IN_USE',
+      'This class is linked to students, timetables or records and cannot be deleted',
+      { references },
+    )
+  }
+  await prisma.classArm.delete({ where: { id: existing.id } })
 }
 
 export async function listSubjects(schoolId: string) {
@@ -194,8 +269,26 @@ export async function updateSubject(
 }
 
 export async function deleteSubject(schoolId: string, subjectId: string) {
-  const result = await prisma.subject.deleteMany({ where: { id: subjectId, schoolId } })
-  if (result.count === 0) {
+  const existing = await prisma.subject.findFirst({
+    where: { id: subjectId, schoolId },
+    select: { id: true },
+  })
+  if (!existing) {
     throw new AppError(404, 'SUBJECT_NOT_FOUND', 'Subject not found')
   }
+  const [scores, slots, assignments] = await Promise.all([
+    prisma.score.count({ where: { subjectId: existing.id } }),
+    prisma.timetableSlot.count({ where: { subjectId: existing.id } }),
+    prisma.teachingAssignment.count({ where: { subjectId: existing.id } }),
+  ])
+  const references = { scores, timetableSlots: slots, teachingAssignments: assignments }
+  if (Object.values(references).some((count) => count > 0)) {
+    throw new AppError(
+      409,
+      'SUBJECT_IN_USE',
+      'This subject is linked to scores, timetables or teaching assignments and cannot be deleted',
+      { references },
+    )
+  }
+  await prisma.subject.delete({ where: { id: existing.id } })
 }

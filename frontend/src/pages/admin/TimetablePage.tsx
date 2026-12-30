@@ -22,6 +22,7 @@ import {
 
 type PeriodDraft = {
   key: string
+  id?: string
   label: string
   startTime: string
   endTime: string
@@ -56,6 +57,7 @@ function PeriodsEditor({
   const [drafts, setDrafts] = useState<PeriodDraft[]>(() =>
     initialPeriods.map((period) => ({
       key: nextPeriodKey(),
+      id: period.id,
       label: period.label,
       startTime: period.startTime,
       endTime: period.endTime,
@@ -144,6 +146,7 @@ function PeriodsEditor({
         method: 'PUT',
         body: {
           periods: drafts.map((draft, index) => ({
+            ...(draft.id ? { id: draft.id } : {}),
             label: draft.label.trim(),
             startTime: draft.startTime,
             endTime: draft.endTime,

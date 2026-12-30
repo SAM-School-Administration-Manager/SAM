@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
 import {
   acceptAdmissionSchema,
@@ -11,7 +11,12 @@ import * as admissionsService from './admissions.service.js'
 
 export const admissionsRouter = Router({ mergeParams: true })
 
-admissionsRouter.use(requireAuth, requireMembership(), requireRole('SCHOOL_ADMIN'))
+admissionsRouter.use(
+  requireAuth,
+  requireMembership(),
+  requireModule('admissions'),
+  requireRole('SCHOOL_ADMIN'),
+)
 
 admissionsRouter.get(
   '/',

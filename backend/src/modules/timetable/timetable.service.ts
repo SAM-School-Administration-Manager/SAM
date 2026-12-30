@@ -75,17 +75,93 @@ export async function replacePeriods(
   if (details.length > 0) throw validationError(details)
 
   const ordered = [...input.periods].sort((a, b) => a.order - b.order)
+  const stored = await prisma.timetablePeriod.findMany({
+    where: { schoolId },
+    select: { id: true, label: true },
+  })
+  const storedIds = new Set(stored.map((period) => period.id))
+  const existingByLabel = new Map(
+    stored.map((period) => [period.label.toLowerCase(), period.id]),
+  )
+  const usedExisting = new Set<string>()
+  const plans = ordered.map((period, index) => {
+    let matchedId: string | null = null
+    if (period.id) {
+      if (!storedIds.has(period.id)) {
+        details.push({ path: `periods.${index}.id`, message: 'Period not found in this school' })
+      } else if (usedExisting.has(period.id)) {
+        details.push({ path: `periods.${index}.id`, message: 'Each period can be saved only once' })
+      } else {
+        matchedId = period.id
+      }
+    } else {
+      const byLabel = existingByLabel.get(period.label.toLowerCase())
+      if (byLabel && !usedExisting.has(byLabel)) {
+        matchedId = byLabel
+      }
+    }
+    if (matchedId) usedExisting.add(matchedId)
+    return { period, index, matchedId }
+  })
+  if (details.length > 0) throw validationError(details)
+
+  const removedIds = stored
+    .map((period) => period.id)
+    .filter((id) => !usedExisting.has(id))
+
   const periods = await prisma.$transaction(async (tx) => {
-    await tx.timetablePeriod.deleteMany({ where: { schoolId } })
-    await tx.timetablePeriod.createMany({
-      data: ordered.map((period, index) => ({
-        schoolId,
-        label: period.label,
-        startTime: period.startTime,
-        endTime: period.endTime,
-        order: index,
-      })),
-    })
+    if (removedIds.length > 0) {
+      const usedInSlots = await tx.timetableSlot.groupBy({
+        by: ['periodId'],
+        where: { schoolId, periodId: { in: removedIds } },
+        _count: { _all: true },
+      })
+      if (usedInSlots.length > 0) {
+        throw new AppError(
+          409,
+          'PERIOD_IN_USE',
+          'Remove timetable slots that use a period before deleting that period',
+          { periodIds: usedInSlots.map((row) => row.periodId) },
+        )
+      }
+      await tx.timetablePeriod.deleteMany({ where: { schoolId, id: { in: removedIds } } })
+    }
+
+    const matched = plans.filter(
+      (plan): plan is typeof plan & { matchedId: string } => plan.matchedId !== null,
+    )
+    // Stage matched rows on temporary unique label/order values so swaps and
+    // renames do not trip the unique constraints while keeping period IDs
+    // (and therefore existing timetable slots) intact.
+    for (const plan of matched) {
+      await tx.timetablePeriod.update({
+        where: { id: plan.matchedId },
+        data: { label: `__tmp_period_${plan.matchedId}`, order: 1000 + plan.index },
+      })
+    }
+    for (const plan of matched) {
+      await tx.timetablePeriod.update({
+        where: { id: plan.matchedId },
+        data: {
+          label: plan.period.label,
+          startTime: plan.period.startTime,
+          endTime: plan.period.endTime,
+          order: plan.index,
+        },
+      })
+    }
+    const fresh = plans.filter((plan) => plan.matchedId === null)
+    if (fresh.length > 0) {
+      await tx.timetablePeriod.createMany({
+        data: fresh.map((plan) => ({
+          schoolId,
+          label: plan.period.label,
+          startTime: plan.period.startTime,
+          endTime: plan.period.endTime,
+          order: plan.index,
+        })),
+      })
+    }
     await recordAudit(tx, {
       schoolId,
       actorUserId,

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
 import {
   broadsheetQuerySchema,
@@ -18,7 +18,7 @@ import * as resultsService from './results.service.js'
 
 export const resultsRouter = Router({ mergeParams: true })
 
-resultsRouter.use(requireAuth, requireMembership())
+resultsRouter.use(requireAuth, requireMembership(), requireModule('results'))
 
 function actorOf(req: Request) {
   return { userId: req.authUser!.id, role: req.membership!.role }

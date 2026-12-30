@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody } from '../../middleware/validate.js'
 import {
   createSiteBlockSchema,
@@ -12,7 +12,12 @@ import * as siteService from './site.service.js'
 
 export const siteRouter = Router({ mergeParams: true })
 
-siteRouter.use(requireAuth, requireMembership(), requireRole('SCHOOL_ADMIN'))
+siteRouter.use(
+  requireAuth,
+  requireMembership(),
+  requireModule('website'),
+  requireRole('SCHOOL_ADMIN'),
+)
 
 siteRouter.get('/export', async (req, res) => {
   const { payload, fileName } = await siteService.exportSiteContent(

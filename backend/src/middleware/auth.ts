@@ -3,6 +3,7 @@ import type { MembershipRole } from '@prisma/client'
 import { AppError } from '../lib/errors.js'
 import { getOnboardingState } from '../lib/onboarding.js'
 import { prisma } from '../lib/prisma.js'
+import { resolveModules, type ModuleKey } from '../lib/schoolModules.js'
 import { verifyAccessToken } from '../lib/jwt.js'
 import {
   isSubscriptionReadOnly,
@@ -85,7 +86,7 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
 
     const membership = await prisma.membership.findUnique({
       where: { userId_schoolId: { userId: req.authUser.id, schoolId } },
-      include: { school: { select: { status: true } } },
+      include: { school: { select: { status: true, modules: true } } },
     })
 
     if (!membership || membership.status !== 'ACTIVE' || membership.school.status !== 'ACTIVE') {
@@ -98,6 +99,7 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
       role: membership.role,
       status: membership.status,
     }
+    req.schoolModules = resolveModules(membership.school.modules)
 
     const subscription = await syncSubscriptionState(schoolId)
     if (
@@ -114,6 +116,32 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
           graceEndsAt: subscription.graceEndsAt,
           billingUrl: '/admin/billing',
         },
+      )
+    }
+    next()
+  }
+}
+
+export function requireModule(...modules: ModuleKey[]): RequestHandler {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.membership || !req.schoolModules) {
+      throw new AppError(403, 'FORBIDDEN', 'School access is required')
+    }
+    const disabled = modules.filter((module) => !req.schoolModules![module])
+    if (disabled.length > 0) {
+      const labels: Record<ModuleKey, string> = {
+        results: 'Results',
+        fees: 'Fees',
+        announcements: 'Announcements',
+        admissions: 'Admissions',
+        timetable: 'Timetable',
+        website: 'Website',
+      }
+      throw new AppError(
+        403,
+        'MODULE_DISABLED',
+        `${labels[disabled[0]!]} is disabled for this school`,
+        { modules: disabled },
       )
     }
     next()

@@ -18,6 +18,7 @@ export const timeSchema = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use HH:MM 24-hour time format')
 
 export const periodInputSchema = z.object({
+  id: z.string().trim().min(1).optional(),
   label: z.string().trim().min(1, 'Period label is required').max(40, 'Period label is too long'),
   startTime: timeSchema,
   endTime: timeSchema,

@@ -4,6 +4,7 @@ import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import { getPaymentProvider } from '../../lib/payments/index.js'
 import { prisma } from '../../lib/prisma.js'
+import { resolveModules } from '../../lib/schoolModules.js'
 import { markInvoicePaid } from '../billing/billing.service.js'
 import {
   asRecord,
@@ -192,6 +193,11 @@ export async function initializePaystackPayment(
     throw new AppError(404, 'INVOICE_NOT_FOUND', 'Invoice not found')
   }
   await assertInvoiceAccess(actor.userId, invoice)
+  if (!resolveModules(invoice.school.modules).fees) {
+    throw new AppError(403, 'MODULE_DISABLED', 'Fees is disabled for this school', {
+      modules: ['fees'],
+    })
+  }
 
   const paid = invoice.payments.reduce((sum, payment) => sum + payment.amount, 0)
   const remaining = invoice.total - paid

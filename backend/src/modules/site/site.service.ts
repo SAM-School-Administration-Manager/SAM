@@ -820,6 +820,9 @@ export async function listPublicAnnouncements(schoolSlug: string, limit: number)
   if (!school || school.status !== 'ACTIVE' || !websiteEnabled(school)) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School site not found')
   }
+  if (!resolveModules(school.modules).announcements) {
+    return { announcements: [] }
+  }
 
   const announcements = await prisma.announcement.findMany({
     where: {

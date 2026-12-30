@@ -1,5 +1,5 @@
 import { Router, type Request } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
 import {
   createAnnouncementSchema,
@@ -13,7 +13,7 @@ import * as announcementsService from './announcements.service.js'
 
 export const announcementsRouter = Router({ mergeParams: true })
 
-announcementsRouter.use(requireAuth, requireMembership())
+announcementsRouter.use(requireAuth, requireMembership(), requireModule('announcements'))
 
 function actorOf(req: Request) {
   return { userId: req.authUser!.id, role: req.membership!.role }

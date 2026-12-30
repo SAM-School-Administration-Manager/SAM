@@ -1,12 +1,17 @@
 import { Router } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody } from '../../middleware/validate.js'
 import { addDomainSchema } from './site.schemas.js'
 import * as domainsService from './domains.service.js'
 
 export const domainsRouter = Router({ mergeParams: true })
 
-domainsRouter.use(requireAuth, requireMembership(), requireRole('SCHOOL_ADMIN'))
+domainsRouter.use(
+  requireAuth,
+  requireMembership(),
+  requireModule('website'),
+  requireRole('SCHOOL_ADMIN'),
+)
 
 domainsRouter.get('/', async (req, res) => {
   const result = await domainsService.listDomains(req.membership!.schoolId)

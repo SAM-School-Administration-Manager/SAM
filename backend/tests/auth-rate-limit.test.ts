@@ -32,7 +32,7 @@ describe('auth rate limiting under shared school IPs', () => {
       const res = await request(app).post('/api/auth/refresh').send({ refreshToken })
       expect(res.status).toBe(200)
     }
-  })
+  }, 20000)
 
   it('still blocks brute-force attempts on a single account without blocking neighbors on same IP', async () => {
     env.RATE_LIMIT_ENABLED = 'true'

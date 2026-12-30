@@ -1,5 +1,5 @@
 import { Router, type Request } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
 import {
   createFeeItemSchema,
@@ -17,7 +17,7 @@ import * as feesService from './fees.service.js'
 
 export const feesRouter = Router({ mergeParams: true })
 
-feesRouter.use(requireAuth, requireMembership())
+feesRouter.use(requireAuth, requireMembership(), requireModule('fees'))
 
 function actorOf(req: Request) {
   return { userId: req.authUser!.id, role: req.membership!.role }

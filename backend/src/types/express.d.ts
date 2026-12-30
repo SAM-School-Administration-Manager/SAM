@@ -1,4 +1,5 @@
 import type { MembershipRole, MembershipStatus, PlatformRole } from '@prisma/client'
+import type { SchoolModules } from '../lib/schoolModules.js'
 
 declare global {
   namespace Express {
@@ -18,6 +19,7 @@ declare global {
         role: MembershipRole
         status: MembershipStatus
       }
+      schoolModules?: SchoolModules
       validatedQuery?: unknown
       rawBody?: Buffer
     }

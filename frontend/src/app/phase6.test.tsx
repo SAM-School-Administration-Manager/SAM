@@ -555,8 +555,8 @@ describe('phase 6 — admissions and timetable', () => {
     )
     expect(periodsPut?.body).toEqual({
       periods: [
-        { label: 'Period 1', startTime: '08:00', endTime: '08:45', order: 0 },
-        { label: 'Period 2', startTime: '08:45', endTime: '09:30', order: 1 },
+        { id: 'p1', label: 'Period 1', startTime: '08:00', endTime: '08:45', order: 0 },
+        { id: 'p2', label: 'Period 2', startTime: '08:45', endTime: '09:30', order: 1 },
         { label: 'Break', startTime: '10:00', endTime: '10:30', order: 2 },
       ],
     })

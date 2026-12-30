@@ -1,12 +1,12 @@
 import { Router } from 'express'
-import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
+import { requireAuth, requireMembership, requireModule, requireRole } from '../../middleware/auth.js'
 import { validateBody } from '../../middleware/validate.js'
 import { replacePeriodsSchema, replaceSlotsSchema } from './timetable.schemas.js'
 import * as timetableService from './timetable.service.js'
 
 export const timetableRouter = Router({ mergeParams: true })
 
-timetableRouter.use(requireAuth, requireMembership())
+timetableRouter.use(requireAuth, requireMembership(), requireModule('timetable'))
 
 timetableRouter.get(
   '/periods',

@@ -587,13 +587,21 @@ export async function markInvoicePaidManual(
 ) {
   const invoice = await prisma.billingInvoice.findUnique({
     where: { id: invoiceId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, amount: true },
   })
   if (!invoice) {
     throw new AppError(404, 'INVOICE_NOT_FOUND', 'Invoice not found')
   }
   if (invoice.status !== 'OPEN') {
     throw new AppError(409, 'INVOICE_NOT_OPEN', 'This invoice is no longer open for payment')
+  }
+  if (input.amount !== undefined && input.amount !== invoice.amount) {
+    throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed', [
+      {
+        path: 'amount',
+        message: `Amount must match the invoice total (${invoice.amount})`,
+      },
+    ])
   }
   const settled = await markInvoicePaid(invoiceId, {
     method: 'BANK_TRANSFER',
@@ -987,8 +995,15 @@ export async function getPlatformBillingOverview() {
     }),
   ])
   const countMap = new Map(counts.map((row) => [row.schoolId, row._count._all]))
+  const syncedSchools = await Promise.all(
+    schools.map(async (school) => {
+      if (!school.subscription) return school
+      const subscription = await syncSubscriptionState(school.id)
+      return { ...school, subscription }
+    }),
+  )
   return {
-    schools: schools.map((school) => {
+    schools: syncedSchools.map((school) => {
       const subscription = school.subscription
       return {
         schoolId: school.id,
