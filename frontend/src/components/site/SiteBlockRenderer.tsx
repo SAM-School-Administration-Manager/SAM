@@ -48,7 +48,15 @@ function alignmentItems(config: SiteBlockConfig): string {
   return 'items-start'
 }
 
-function SafeParagraphs({ text, className = '' }: { text: string; className?: string }) {
+function SafeParagraphs({
+  text,
+  className = '',
+  paragraphClassName = 'text-on-surface-variant',
+}: {
+  text: string
+  className?: string
+  paragraphClassName?: string
+}) {
   const paragraphs = text
     .split(/\n\s*\n|\n/)
     .map((part) => part.trim())
@@ -57,12 +65,19 @@ function SafeParagraphs({ text, className = '' }: { text: string; className?: st
   return (
     <div className={`flex flex-col gap-sm ${className}`}>
       {paragraphs.map((paragraph, index) => (
-        <p key={index} className="whitespace-pre-wrap font-body text-body-lg text-on-surface-variant">
+        <p
+          key={index}
+          className={`whitespace-pre-wrap font-body text-body-lg ${paragraphClassName}`}
+        >
           {paragraph}
         </p>
       ))}
     </div>
   )
+}
+
+function hexColorValue(value: string): string {
+  return /^#[0-9a-fA-F]{6}$/.test(value) ? value.toUpperCase() : ''
 }
 
 function isExternalHref(href: string): boolean {
@@ -108,6 +123,12 @@ function SiteLink({
   )
 }
 
+function imageSrc(url?: string): string {
+  const trimmed = (url ?? '').trim()
+  if (!trimmed) return ''
+  return trimmed.startsWith('/') || isExternalHref(trimmed) ? trimmed : ''
+}
+
 function SiteImage({
   url,
   alt,
@@ -132,7 +153,7 @@ function SiteImage({
     )
   }
 
-  const src = trimmed.startsWith('/') || isExternalHref(trimmed) ? trimmed : ''
+  const src = imageSrc(trimmed)
   if (!src) {
     return (
       <div
@@ -156,6 +177,21 @@ function SiteImage({
   )
 }
 
+function HeroBackgroundImage({ url, alt }: { url: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  const src = imageSrc(url)
+  if (!src || failed) return null
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="eager"
+      onError={() => setFailed(true)}
+      className="absolute inset-0 z-0 h-full w-full object-cover"
+    />
+  )
+}
+
 function primaryButtonStyle(): CSSProperties {
   return { backgroundColor: 'var(--color-secondary)', color: 'var(--color-on-secondary)' }
 }
@@ -166,6 +202,10 @@ function primaryButtonClass(): string {
 
 function secondaryButtonClass(): string {
   return 'inline-flex h-11 items-center justify-center gap-sm rounded-full border border-outline-variant bg-surface px-lg font-label text-label-md text-primary transition-colors duration-150 hover:bg-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary'
+}
+
+function heroSecondaryButtonStyle(textColor: string): CSSProperties {
+  return { borderColor: textColor, color: textColor, backgroundColor: 'transparent' }
 }
 
 function SectionHeading({ heading, className = '' }: { heading: string; className?: string }) {
@@ -248,41 +288,46 @@ export function SiteBlockRenderer({
     const secondaryHref = stringValue(config, 'secondaryHref')
     const imageUrl = stringValue(config, 'imageUrl')
     const imageAlt = stringValue(config, 'imageAlt') || heading
-    const hasImage = Boolean(imageUrl)
+    const hasImage = Boolean(imageSrc(imageUrl))
+    const configuredTextColor = hexColorValue(stringValue(config, 'textColor'))
+    const textColor =
+      configuredTextColor || (hasImage ? '#FFFFFF' : 'var(--color-on-surface)')
 
     return (
-      <section className="bg-surface-container-low">
-        <div className="mx-auto grid w-full max-w-6xl grid-cols-1 items-center gap-xl px-md py-3xl md:grid-cols-2 md:px-xl">
-          <div className={`flex flex-col gap-md ${alignmentItems(config)} ${alignmentClass(config)}`}>
-            <h1 className="font-display text-display-lg-mobile text-on-surface md:text-display-lg">
-              {heading}
-            </h1>
-            <SafeParagraphs text={subheading} />
-            {(primaryLabel || secondaryLabel) && (
-              <div className="mt-sm flex flex-wrap gap-sm">
-                {primaryLabel && (
-                  <SiteLink
-                    href={primaryHref}
-                    style={primaryButtonStyle()}
-                    className={primaryButtonClass()}
-                  >
-                    {primaryLabel}
-                  </SiteLink>
-                )}
-                {secondaryLabel && (
-                  <SiteLink href={secondaryHref} className={secondaryButtonClass()}>
-                    {secondaryLabel}
-                  </SiteLink>
-                )}
-              </div>
-            )}
-          </div>
-          {hasImage && (
-            <SiteImage
-              url={imageUrl}
-              alt={imageAlt}
-              className="h-64 w-full rounded-2xl shadow-lg shadow-primary/10 md:h-96"
-            />
+      <section className="relative isolate flex min-h-[28rem] w-full items-end overflow-hidden bg-surface-container-low md:min-h-[36rem]">
+        {hasImage && <HeroBackgroundImage url={imageUrl} alt={imageAlt} />}
+        <div
+          className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-start gap-md px-md pb-2xl pt-3xl text-left md:px-xl md:pb-3xl"
+          style={{ color: textColor }}
+        >
+          <h1 className="font-display text-display-lg-mobile text-current md:text-display-lg">
+            {heading}
+          </h1>
+          <SafeParagraphs
+            text={subheading}
+            paragraphClassName="text-current opacity-90"
+          />
+          {(primaryLabel || secondaryLabel) && (
+            <div className="mt-sm flex flex-wrap gap-sm">
+              {primaryLabel && (
+                <SiteLink
+                  href={primaryHref}
+                  style={primaryButtonStyle()}
+                  className={primaryButtonClass()}
+                >
+                  {primaryLabel}
+                </SiteLink>
+              )}
+              {secondaryLabel && (
+                <SiteLink
+                  href={secondaryHref}
+                  style={heroSecondaryButtonStyle(textColor)}
+                  className="inline-flex h-11 items-center justify-center gap-sm rounded-full border bg-transparent px-lg font-label text-label-md transition-opacity duration-150 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+                >
+                  {secondaryLabel}
+                </SiteLink>
+              )}
+            </div>
           )}
         </div>
       </section>

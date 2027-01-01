@@ -193,10 +193,16 @@ describe('Phase 5 — public site, page builder and domains', () => {
       .send({ type: 'hero', config: { unexpected: true } })
     expect(unknownField.status).toBe(400)
 
+    const badTextColor = await request(app)
+      .post(`${base}/pages/${pageId}/blocks`)
+      .set(auth(admin.accessToken))
+      .send({ type: 'hero', config: { textColor: 'white' } })
+    expect(badTextColor.status).toBe(400)
+
     const first = await request(app)
       .post(`${base}/pages/${pageId}/blocks`)
       .set(auth(admin.accessToken))
-      .send({ type: 'hero', config: { heading: 'First' } })
+      .send({ type: 'hero', config: { heading: 'First', textColor: '#FFFFFF' } })
     const second = await request(app)
       .post(`${base}/pages/${pageId}/blocks`)
       .set(auth(admin.accessToken))

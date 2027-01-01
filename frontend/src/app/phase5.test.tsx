@@ -490,6 +490,9 @@ describe('phase 5 — public school site and website builder', () => {
                   subheading: 'Learn <b>safely</b> with us',
                   primaryLabel: 'Admissions',
                   primaryHref: '/admissions',
+                  imageUrl: 'https://example.com/campus.jpg',
+                  imageAlt: 'School campus',
+                  textColor: '#FFD166',
                 },
               },
               {
@@ -525,7 +528,11 @@ describe('phase 5 — public school site and website builder', () => {
 
     const { container } = renderAt('/')
 
-    expect(await screen.findByRole('heading', { name: 'Welcome to Demo Academy' })).toBeInTheDocument()
+    const heroHeading = await screen.findByRole('heading', { name: 'Welcome to Demo Academy' })
+    expect(heroHeading).toBeInTheDocument()
+    expect(heroHeading.parentElement).toHaveStyle({ color: '#FFD166' })
+    const heroImage = screen.getByAltText('School campus')
+    expect(heroImage).toHaveClass('absolute', 'inset-0', 'h-full', 'w-full', 'object-cover')
     expect(await screen.findByText('Public: Open Day')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in to portal' })).toHaveAttribute('href', '/login')
     expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about')
@@ -800,6 +807,10 @@ describe('phase 5 — public school site and website builder', () => {
       'http://localhost:5000/uploads/site/logo.png',
     )
 
+    const textColorInput = screen.getByLabelText('Hero text colour hex')
+    await browser.clear(textColorInput)
+    await browser.type(textColorInput, '#FFD166')
+
     await browser.click(screen.getByRole('button', { name: 'Save draft' }))
     expect(await screen.findByText('Draft saved.')).toBeInTheDocument()
     const patch = requests.find(
@@ -808,7 +819,10 @@ describe('phase 5 — public school site and website builder', () => {
         request.path === '/api/schools/school-1/site/blocks/block-1',
     )
     expect(patch?.body).toMatchObject({
-      config: { imageUrl: 'http://localhost:5000/uploads/site/logo.png' },
+      config: {
+        imageUrl: 'http://localhost:5000/uploads/site/logo.png',
+        textColor: '#FFD166',
+      },
     })
 
     await browser.click(screen.getByRole('button', { name: 'Remove image' }))

@@ -117,6 +117,37 @@ export function BlockConfigEditor({
       )
     }
 
+    if (field.kind === 'color') {
+      const value = fieldValue(config, field.key)
+      const pickerValue = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#FFFFFF'
+      return (
+        <div key={field.key} className="flex flex-col gap-xs">
+          <label htmlFor={id} className="font-label text-label-md text-on-surface">
+            {field.label}
+          </label>
+          <div className="flex items-center gap-sm">
+            <input
+              id={id}
+              type="color"
+              value={pickerValue}
+              onChange={(event) => setField(field.key, event.target.value.toUpperCase())}
+              className="h-11 w-14 cursor-pointer rounded-xl border border-outline-variant bg-surface p-xs"
+            />
+            <input
+              aria-label={`${field.label} hex`}
+              value={value}
+              placeholder="#FFFFFF"
+              onChange={(event) => setField(field.key, event.target.value)}
+              className="h-11 flex-1 rounded-xl border border-outline-variant bg-surface px-md font-mono text-mono-sm text-on-surface focus:outline-none focus:ring-2 focus-visible:ring-primary"
+            />
+          </div>
+          {field.hint && (
+            <p className="font-body text-body-sm text-on-surface-variant">{field.hint}</p>
+          )}
+        </div>
+      )
+    }
+
     if (field.kind === 'textarea') {
       return (
         <div key={field.key} className="flex flex-col gap-xs">

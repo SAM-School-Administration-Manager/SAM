@@ -42,6 +42,14 @@ const imageUrlSchema = z
 
 const alignmentSchema = z.enum(['left', 'center', 'right'])
 
+const colorSchema = z
+  .string()
+  .trim()
+  .refine(
+    (value) => value === '' || /^#[0-9a-fA-F]{6}$/.test(value),
+    'Use a 6-digit hex colour like #FFFFFF',
+  )
+
 const emailOrEmptySchema = z
   .string()
   .trim()
@@ -62,6 +70,7 @@ const blockConfigSchemas: Record<SiteBlockType, z.ZodType<Record<string, unknown
       secondaryHref: safeUrlSchema.optional(),
       imageUrl: safeUrlSchema.optional(),
       imageAlt: z.string().trim().max(160).optional(),
+      textColor: colorSchema.optional(),
       alignment: alignmentSchema.optional(),
     })
     .strict(),

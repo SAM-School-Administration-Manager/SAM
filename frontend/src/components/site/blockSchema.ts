@@ -34,7 +34,6 @@ export const DEFAULT_BLOCK_CONFIGS: Record<SiteBlockType, SiteBlockConfig> = {
     subheading: 'Inspiring excellence, character and curiosity in every learner.',
     primaryLabel: 'Admissions',
     primaryHref: '/admissions',
-    alignment: 'left',
   },
   richText: {
     heading: 'About our school',
@@ -100,7 +99,7 @@ export type BlockField =
   | {
       key: string
       label: string
-      kind: 'text' | 'textarea' | 'url' | 'image' | 'email'
+      kind: 'text' | 'textarea' | 'url' | 'image' | 'email' | 'color'
       maxLength?: number
       hint?: string
     }
@@ -138,7 +137,12 @@ export const BLOCK_FIELDS: Record<SiteBlockType, BlockField[]> = {
     { key: 'secondaryHref', label: 'Secondary button link', kind: 'url', hint: urlHint },
     { key: 'imageUrl', label: 'Image', kind: 'image' },
     { key: 'imageAlt', label: 'Image description', kind: 'text', maxLength: 160 },
-    alignmentField,
+    {
+      key: 'textColor',
+      label: 'Hero text colour',
+      kind: 'color',
+      hint: 'Used for the hero text and secondary button over the image. Pick a colour that contrasts with your photo.',
+    },
   ],
   richText: [
     { key: 'heading', label: 'Heading', kind: 'text', maxLength: 160 },
@@ -298,6 +302,9 @@ export function validateBlockFields(type: SiteBlockType, config: SiteBlockConfig
       }
       if (field.kind === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim())) {
         issues.push(`${field.label} must be a valid email address`)
+      }
+      if (field.kind === 'color' && !/^#[0-9a-fA-F]{6}$/.test(raw.trim())) {
+        issues.push(`${field.label} must be a 6-digit hex colour like #FFFFFF`)
       }
     }
   }
