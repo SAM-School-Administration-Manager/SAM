@@ -2,7 +2,8 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import app from '../src/app.js'
 import { hashPassword } from '../src/lib/password.js'
-import { testPrisma } from './db.js'
+import * as timetableService from '../src/modules/timetable/timetable.service.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const PASSWORD = 'password123'
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -39,51 +40,65 @@ async function createPlatformAdmin(email = 'platform@sam.test') {
 }
 
 describe('Logic hardening', () => {
-  it('blocks disabled school modules on every feature API and public announcement feed', async () => {
+  it('starts schools on the website-only baseline, ignores legacy module JSON and enforces module entitlements', async () => {
     const admin = await signup()
-    const base = `/api/schools/${admin.activeSchool.id}`
+    const schoolId = admin.activeSchool.id
+    const base = `/api/schools/${schoolId}`
 
-    const enabled = await request(app)
-      .get(`${base}/results/grading`)
-      .set(auth(admin.accessToken))
-    expect(enabled.status).toBe(200)
-
-    await testPrisma.school.update({
-      where: { id: admin.activeSchool.id },
-      data: {
-        modules: {
-          results: false,
-          fees: false,
-          announcements: false,
-          admissions: false,
-          timetable: false,
-          website: false,
-        },
-      },
-    })
-
-    const paths = [
+    const paidPaths = [
       `${base}/results/grading`,
       `${base}/fees/items`,
       `${base}/announcements`,
       `${base}/admissions`,
-      `${base}/timetable/periods`,
-      `${base}/site/pages`,
-      `${base}/domains`,
     ]
-    for (const path of paths) {
+    for (const path of paidPaths) {
       const res = await request(app).get(path).set(auth(admin.accessToken))
       expect(res.status).toBe(403)
       expect(res.body.error.code).toBe('MODULE_DISABLED')
     }
+    const timetableRes = await request(app)
+      .get(`${base}/timetable/periods`)
+      .set(auth(admin.accessToken))
+    expect(timetableRes.status).toBe(403)
+    expect(timetableRes.body.error.code).toBe('MODULE_DISABLED')
 
+    // The website is core and always active, even if legacy JSON says otherwise.
+    for (const path of [`${base}/site/pages`, `${base}/domains`]) {
+      const res = await request(app).get(path).set(auth(admin.accessToken))
+      expect(res.status).toBe(200)
+    }
+
+    // Legacy School.modules JSON is ignored for every module, including timed-out/removed ones.
     await testPrisma.school.update({
-      where: { id: admin.activeSchool.id },
-      data: { modules: { website: true, announcements: false } },
+      where: { id: schoolId },
+      data: {
+        modules: {
+          results: true,
+          fees: true,
+          announcements: true,
+          admissions: true,
+          timetable: true,
+          website: false,
+        },
+      },
     })
+    for (const path of paidPaths) {
+      const res = await request(app).get(path).set(auth(admin.accessToken))
+      expect(res.status).toBe(403)
+      expect(res.body.error.code).toBe('MODULE_DISABLED')
+    }
+    const timetableAfterLegacy = await request(app)
+      .get(`${base}/timetable/periods`)
+      .set(auth(admin.accessToken))
+    expect(timetableAfterLegacy.status).toBe(403)
+    expect(timetableAfterLegacy.body.error.code).toBe('MODULE_DISABLED')
+    expect((await request(app).get(`${base}/site/pages`).set(auth(admin.accessToken))).status).toBe(
+      200,
+    )
+
     await testPrisma.announcement.create({
       data: {
-        schoolId: admin.activeSchool.id,
+        schoolId,
         authorId: admin.user.id,
         scope: 'SCHOOL',
         status: 'PUBLISHED',
@@ -98,6 +113,25 @@ describe('Logic hardening', () => {
     )
     expect(publicNews.status).toBe(200)
     expect(publicNews.body.announcements).toEqual([])
+
+    // Granting the announcement module exposes the retained notice; revoking hides it again.
+    await grantTestModules(schoolId, 'announcements')
+    const publicNewsAfterGrant = await request(app).get(
+      `/api/public/sites/${admin.activeSchool.slug}/announcements`,
+    )
+    expect(publicNewsAfterGrant.status).toBe(200)
+    expect(publicNewsAfterGrant.body.announcements).toHaveLength(1)
+    expect(publicNewsAfterGrant.body.announcements[0].title).toBe('Hidden Notice')
+
+    await testPrisma.schoolModule.update({
+      where: { schoolId_moduleKey: { schoolId, moduleKey: 'ANNOUNCEMENTS' } },
+      data: { revokedAt: new Date() },
+    })
+    const publicNewsAfterRevoke = await request(app).get(
+      `/api/public/sites/${admin.activeSchool.slug}/announcements`,
+    )
+    expect(publicNewsAfterRevoke.status).toBe(200)
+    expect(publicNewsAfterRevoke.body.announcements).toEqual([])
   })
 
   it('refuses to cascade-delete academic records that are still referenced', async () => {
@@ -205,7 +239,8 @@ describe('Logic hardening', () => {
 
   it('preserves timetable slots when periods are edited and blocks removing a used period', async () => {
     const admin = await signup()
-    const base = `/api/schools/${admin.activeSchool.id}`
+    const schoolId = admin.activeSchool.id
+    const base = `/api/schools/${schoolId}`
     const classRes = await request(app)
       .post(`${base}/academic/classes`)
       .set(auth(admin.accessToken))
@@ -215,82 +250,58 @@ describe('Logic hardening', () => {
       .set(auth(admin.accessToken))
       .send({ name: 'Mathematics' })
 
-    const periods = await request(app)
-      .put(`${base}/timetable/periods`)
-      .set(auth(admin.accessToken))
-      .send({
-        periods: [
-          { label: 'First', startTime: '08:00', endTime: '08:45', order: 0 },
-          { label: 'Second', startTime: '08:45', endTime: '09:30', order: 1 },
-        ],
-      })
-    expect(periods.status).toBe(200)
-    const [first, second] = periods.body.periods as Array<{ id: string }>
-    const saved = await request(app)
-      .put(`${base}/timetable/classes/${classRes.body.id}/slots`)
-      .set(auth(admin.accessToken))
-      .send({
-        slots: [{ dayOfWeek: 1, periodId: first!.id, subjectId: subject.body.id }],
-      })
-    expect(saved.status).toBe(200)
+    const periods = await timetableService.replacePeriods(schoolId, admin.user.id, {
+      periods: [
+        { label: 'First', startTime: '08:00', endTime: '08:45', order: 0 },
+        { label: 'Second', startTime: '08:45', endTime: '09:30', order: 1 },
+      ],
+    })
+    const [first, second] = periods.periods as Array<{ id: string }>
+    const saved = await timetableService.replaceSlots(schoolId, admin.user.id, classRes.body.id, {
+      slots: [{ dayOfWeek: 1, periodId: first!.id, subjectId: subject.body.id }],
+    })
+    expect(saved.slots).toHaveLength(1)
 
-    const updated = await request(app)
-      .put(`${base}/timetable/periods`)
-      .set(auth(admin.accessToken))
-      .send({
-        periods: [
-          { id: second!.id, label: 'Second Renamed', startTime: '08:45', endTime: '09:30', order: 0 },
-          { id: first!.id, label: 'First Renamed', startTime: '08:00', endTime: '08:45', order: 1 },
-          { label: 'Third', startTime: '09:45', endTime: '10:30', order: 2 },
-        ],
-      })
-    expect(updated.status).toBe(200)
-    expect(updated.body.periods.map((period: { label: string }) => period.label)).toEqual([
+    const updated = await timetableService.replacePeriods(schoolId, admin.user.id, {
+      periods: [
+        { id: second!.id, label: 'Second Renamed', startTime: '08:45', endTime: '09:30', order: 0 },
+        { id: first!.id, label: 'First Renamed', startTime: '08:00', endTime: '08:45', order: 1 },
+        { label: 'Third', startTime: '09:45', endTime: '10:30', order: 2 },
+      ],
+    })
+    expect(updated.periods.map((period) => period.label)).toEqual([
       'Second Renamed',
       'First Renamed',
       'Third',
     ])
-    const third = updated.body.periods.find(
-      (period: { label: string }) => period.label === 'Third',
-    ) as { id: string }
+    const third = updated.periods.find((period) => period.label === 'Third') as { id: string }
     const slotsAfterEdit = await testPrisma.timetableSlot.findMany({
-      where: { schoolId: admin.activeSchool.id },
+      where: { schoolId },
     })
     expect(slotsAfterEdit).toHaveLength(1)
     expect(slotsAfterEdit[0]?.periodId).toBe(first!.id)
 
-    const removeUsed = await request(app)
-      .put(`${base}/timetable/periods`)
-      .set(auth(admin.accessToken))
-      .send({
+    await expect(
+      timetableService.replacePeriods(schoolId, admin.user.id, {
         periods: [
           { id: second!.id, label: 'Second Renamed', startTime: '08:45', endTime: '09:30', order: 0 },
           { id: third.id, label: 'Third', startTime: '09:45', endTime: '10:30', order: 1 },
         ],
-      })
-    expect(removeUsed.status).toBe(409)
-    expect(removeUsed.body.error.code).toBe('PERIOD_IN_USE')
-    expect(await testPrisma.timetablePeriod.count({ where: { schoolId: admin.activeSchool.id } })).toBe(
-      3,
-    )
+      }),
+    ).rejects.toMatchObject({ code: 'PERIOD_IN_USE' })
+    expect(await testPrisma.timetablePeriod.count({ where: { schoolId } })).toBe(3)
 
-    const removeUnused = await request(app)
-      .put(`${base}/timetable/periods`)
-      .set(auth(admin.accessToken))
-      .send({
-        periods: [
-          { id: first!.id, label: 'First Renamed', startTime: '08:00', endTime: '08:45', order: 0 },
-          { id: third.id, label: 'Third', startTime: '09:45', endTime: '10:30', order: 1 },
-        ],
-      })
-    expect(removeUnused.status).toBe(200)
-    expect(removeUnused.body.periods.map((period: { label: string }) => period.label)).toEqual([
+    const removeUnused = await timetableService.replacePeriods(schoolId, admin.user.id, {
+      periods: [
+        { id: first!.id, label: 'First Renamed', startTime: '08:00', endTime: '08:45', order: 0 },
+        { id: third.id, label: 'Third', startTime: '09:45', endTime: '10:30', order: 1 },
+      ],
+    })
+    expect(removeUnused.periods.map((period) => period.label)).toEqual([
       'First Renamed',
       'Third',
     ])
-    expect(await testPrisma.timetableSlot.count({ where: { schoolId: admin.activeSchool.id } })).toBe(
-      1,
-    )
+    expect(await testPrisma.timetableSlot.count({ where: { schoolId } })).toBe(1)
   })
 
   it('syncs expired subscriptions in the platform billing overview and validates manual payment amount', async () => {

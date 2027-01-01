@@ -14,7 +14,7 @@ import {
 import { hashPassword } from '../../lib/password.js'
 import { normalizePhone } from '../../lib/phone.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules } from '../../lib/schoolModules.js'
+import { getEffectiveModules } from '../../lib/schoolModules.js'
 import { resolveSchoolByHost } from '../site/site.service.js'
 import { assertStudentLimit } from '../billing/limits.service.js'
 import type {
@@ -205,7 +205,6 @@ type PublicAdmissionSchool = {
   slug: string
   status: string
   settings: Prisma.JsonValue
-  modules: Prisma.JsonValue
 }
 
 export async function resolvePublicAdmissionSchool(
@@ -223,12 +222,15 @@ export async function resolvePublicAdmissionSchool(
             slug: true,
             status: true,
             settings: true,
-            modules: true,
           },
         })
       : await resolveSchoolByHost(fallbackHost)
 
-  if (!school || school.status !== 'ACTIVE' || !resolveModules(school.modules).admissions) {
+  if (
+    !school ||
+    school.status !== 'ACTIVE' ||
+    !(await getEffectiveModules(school.id)).admissions
+  ) {
     throw new AppError(404, 'ADMISSIONS_UNAVAILABLE', 'Admissions are not open at this school')
   }
   return school
@@ -372,12 +374,12 @@ export async function submitPublicAdmission(
 export async function getPublicAdmissionsConfig(schoolSlug: string) {
   const school = await prisma.school.findUnique({
     where: { slug: schoolSlug.trim().toLowerCase() },
-    select: { id: true, name: true, status: true, modules: true },
+    select: { id: true, name: true, status: true },
   })
   if (!school || school.status !== 'ACTIVE') {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
   }
-  const admissionsEnabled = resolveModules(school.modules).admissions
+  const admissionsEnabled = (await getEffectiveModules(school.id)).admissions
   const classArms = admissionsEnabled
     ? await prisma.classArm.findMany({
         where: { schoolId: school.id },

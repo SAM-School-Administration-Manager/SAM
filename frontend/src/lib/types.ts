@@ -14,6 +14,7 @@ export type SchoolSummary = {
   name: string
   slug: string
   role: MembershipRole
+  modules: SchoolModules
 }
 
 export type SchoolModules = {
@@ -23,6 +24,35 @@ export type SchoolModules = {
   admissions: boolean
   timetable: boolean
   website: boolean
+}
+
+export type PaidModuleKey = 'results' | 'fees' | 'announcements' | 'admissions'
+
+export type SchoolModuleAccess = {
+  key: PaidModuleKey
+  name: string
+  description: string
+  enabled: boolean
+  status: 'ACTIVE' | 'INACTIVE' | 'EXPIRED'
+  source: 'PAID' | 'COMP' | null
+  startsAt: string | null
+  endsAt: string | null
+  revokedAt: string | null
+  note: string | null
+}
+
+export type SchoolModulesOverview = {
+  core: {
+    key: 'website'
+    name: string
+    description: string
+    enabled: true
+  }
+  modules: SchoolModuleAccess[]
+  activation: {
+    available: false
+    note: string
+  }
 }
 
 export type SchoolSettings = {
@@ -1369,7 +1399,7 @@ export type PlatformAuditLogEntry = {
 }
 
 export type PlatformSchoolDetailResponse = {
-  school: SchoolDetail
+  school: SchoolDetail & { moduleAccess: SchoolModulesOverview }
   subscription: BillingSubscription | null
   plan: PlanPublic | null
   pendingPlan: PlanPublic | null
@@ -1408,10 +1438,6 @@ export type PlatformCreateSchoolResponse = {
     name: string
   }
   initialPassword?: string
-}
-
-export type PlatformModuleDefaultsResponse = {
-  defaults: SchoolModules
 }
 
 export type PlatformAuditLogsResponse = {

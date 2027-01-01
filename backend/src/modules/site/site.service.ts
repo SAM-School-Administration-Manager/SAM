@@ -3,7 +3,7 @@ import { env } from '../../config/env.js'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules } from '../../lib/schoolModules.js'
+import { getEffectiveModules } from '../../lib/schoolModules.js'
 import { normalizeSlug } from '../../lib/slug.js'
 import { isSiteBlockType, validateBlockConfig } from './site.blocks.js'
 import { ensureDefaultSitePages } from './site.defaults.js'
@@ -42,7 +42,6 @@ const publicSchoolSelect = {
   slug: true,
   status: true,
   settings: true,
-  modules: true,
 } as const
 
 type PublicSchoolRow = Prisma.SchoolGetPayload<{ select: typeof publicSchoolSelect }>
@@ -622,7 +621,7 @@ export async function resolveSchoolByHost(
   return domain.school
 }
 
-function buildPublicSchool(school: PublicSchoolRow) {
+async function buildPublicSchool(school: PublicSchoolRow) {
   const settings = asRecord(school.settings)
   const text = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() !== '' ? value.trim() : null
@@ -647,12 +646,8 @@ function buildPublicSchool(school: PublicSchoolRow) {
       address: text(settings.address),
       motto: text(settings.motto),
     },
-    modules: resolveModules(school.modules),
+    modules: await getEffectiveModules(school.id),
   }
-}
-
-function websiteEnabled(school: PublicSchoolRow): boolean {
-  return resolveModules(school.modules).website
 }
 
 async function publishedNavigation(schoolId: string) {
@@ -669,13 +664,13 @@ async function publishedNavigation(schoolId: string) {
 
 export async function getPublicSchoolProfile(rawHost: string | null | undefined) {
   const school = await resolveSchoolByHost(rawHost)
-  if (!school || !websiteEnabled(school)) {
+  if (!school) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School site not found')
   }
   await ensureDefaultSitePages(prisma, school.id, school.name)
   const { navigation, homePageSlug } = await publishedNavigation(school.id)
   return {
-    school: buildPublicSchool(school),
+    school: await buildPublicSchool(school),
     navigation,
     homePageSlug,
   }
@@ -686,7 +681,7 @@ export async function getPublicPage(schoolSlug: string, pageSlug: string) {
     where: { slug: schoolSlug.trim().toLowerCase() },
     select: publicSchoolSelect,
   })
-  if (!school || school.status !== 'ACTIVE' || !websiteEnabled(school)) {
+  if (!school || school.status !== 'ACTIVE') {
     throw new AppError(404, 'PAGE_NOT_FOUND', 'Page not found')
   }
 
@@ -712,7 +707,7 @@ export async function getPublicPage(schoolSlug: string, pageSlug: string) {
   }
 
   return {
-    school: buildPublicSchool(school),
+    school: await buildPublicSchool(school),
     page: {
       id: page.id,
       slug: page.slug,
@@ -739,7 +734,6 @@ export async function exportSiteContent(schoolId: string, actorUserId: string) {
       name: true,
       slug: true,
       settings: true,
-      modules: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -771,7 +765,7 @@ export async function exportSiteContent(schoolId: string, actorUserId: string) {
       slug: school.slug,
       settings,
       theme,
-      modules: resolveModules(school.modules),
+      modules: await getEffectiveModules(schoolId),
       createdAt: school.createdAt,
       updatedAt: school.updatedAt,
     },
@@ -817,10 +811,10 @@ export async function listPublicAnnouncements(schoolSlug: string, limit: number)
     where: { slug: schoolSlug.trim().toLowerCase() },
     select: publicSchoolSelect,
   })
-  if (!school || school.status !== 'ACTIVE' || !websiteEnabled(school)) {
+  if (!school || school.status !== 'ACTIVE') {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School site not found')
   }
-  if (!resolveModules(school.modules).announcements) {
+  if (!(await getEffectiveModules(school.id)).announcements) {
     return { announcements: [] }
   }
 

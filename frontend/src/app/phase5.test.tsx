@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { ACTIVE_MODULES } from '../test/fixtures'
 import type {
   DomainInfo,
   DomainInstructions,
@@ -117,6 +118,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: ACTIVE_MODULES,
 }
 
 const adminUser = {
@@ -154,14 +156,7 @@ const publicSchool: PublicSchoolResponse = {
       address: '12 School Road, Lagos',
       motto: 'Excellence in every learner',
     },
-    modules: {
-      results: true,
-      fees: true,
-      announcements: true,
-      admissions: true,
-      timetable: true,
-      website: true,
-    },
+    modules: ACTIVE_MODULES,
   },
   navigation: [
     { id: 'page-home', slug: 'home', title: 'Home', isHome: true },
@@ -185,14 +180,7 @@ const schoolDetail = {
   slug: 'bright-stars-academy',
   status: 'ACTIVE',
   settings: defaultSettings,
-  modules: {
-    results: true,
-    fees: true,
-    announcements: true,
-    admissions: true,
-    timetable: true,
-    website: true,
-  },
+  modules: ACTIVE_MODULES,
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z',
 }

@@ -48,14 +48,45 @@ describe('school endpoints and tenant isolation', () => {
       status: 'ACTIVE',
       settings: { contactEmail: 'admin@example.com' },
       modules: {
-        results: true,
-        fees: true,
-        announcements: true,
-        admissions: true,
-        timetable: true,
+        results: false,
+        fees: false,
+        announcements: false,
+        admissions: false,
+        timetable: false,
         website: true,
       },
     })
+  })
+
+  it('returns the school module overview to school admins and blocks staff', async () => {
+    const session = await createSession()
+    const staff = await addStaff(session.activeSchool.id)
+
+    const overview = await request(app)
+      .get(`/api/schools/${session.activeSchool.id}/modules`)
+      .set('Authorization', `Bearer ${session.accessToken}`)
+    expect(overview.status).toBe(200)
+    expect(overview.body).toMatchObject({
+      core: { key: 'website', enabled: true },
+      activation: { available: false, note: expect.any(String) },
+    })
+    expect(overview.body.modules).toHaveLength(4)
+    for (const module of overview.body.modules) {
+      expect(module).toMatchObject({
+        enabled: false,
+        status: 'INACTIVE',
+        source: null,
+        startsAt: null,
+        endsAt: null,
+        revokedAt: null,
+      })
+    }
+
+    const staffOverview = await request(app)
+      .get(`/api/schools/${session.activeSchool.id}/modules`)
+      .set('Authorization', `Bearer ${staff.token}`)
+    expect(staffOverview.status).toBe(403)
+    expect(staffOverview.body.error.code).toBe('FORBIDDEN')
   })
 
   it('requires authentication and school membership', async () => {
@@ -125,7 +156,7 @@ describe('school endpoints and tenant isolation', () => {
     })
   })
 
-  it('updates branding, MGT emails and module toggles and audits them', async () => {
+  it('updates branding and MGT emails and audits the change', async () => {
     const session = await createSession()
 
     const res = await request(app)
@@ -138,7 +169,6 @@ describe('school endpoints and tenant isolation', () => {
           secondaryColor: '#F59E0B',
           mgtEmails: ['Owner@Example.com', 'principal@example.com'],
         },
-        modules: { fees: false, website: false },
       })
 
     expect(res.status).toBe(200)
@@ -150,14 +180,6 @@ describe('school endpoints and tenant isolation', () => {
         secondaryColor: '#F59E0B',
         mgtEmails: ['owner@example.com', 'principal@example.com'],
       },
-      modules: {
-        results: true,
-        fees: false,
-        announcements: true,
-        admissions: true,
-        timetable: true,
-        website: false,
-      },
     })
 
     const audit = await testPrisma.auditLog.findFirst({
@@ -165,28 +187,49 @@ describe('school endpoints and tenant isolation', () => {
       orderBy: { createdAt: 'desc' },
     })
     expect(audit?.metadata).toMatchObject({
-      fields: expect.arrayContaining([
-        'settings.logoUrl',
-        'settings.mgtEmails',
-        'modules.fees',
-        'modules.website',
-      ]),
+      fields: expect.arrayContaining(['settings.logoUrl', 'settings.mgtEmails']),
     })
 
     const read = await request(app)
       .get(`/api/schools/${session.activeSchool.id}`)
       .set('Authorization', `Bearer ${session.accessToken}`)
     expect(read.body.modules).toEqual({
-      results: true,
+      results: false,
       fees: false,
-      announcements: true,
-      admissions: true,
-      timetable: true,
-      website: false,
+      announcements: false,
+      admissions: false,
+      timetable: false,
+      website: true,
     })
   })
 
-  it('rejects invalid branding, MGT emails and module toggles', async () => {
+  it('does not let a school admin toggle modules directly', async () => {
+    const session = await createSession()
+
+    for (const body of [
+      { modules: { fees: true } },
+      { modules: { website: false } },
+      { modules: { timetable: true } },
+      { name: 'Renamed School', modules: { results: true } },
+    ]) {
+      const res = await request(app)
+        .patch(`/api/schools/${session.activeSchool.id}`)
+        .set('Authorization', `Bearer ${session.accessToken}`)
+        .send(body)
+      expect(res.status).toBe(400)
+      expect(res.body.error.code).toBe('VALIDATION_ERROR')
+    }
+
+    const stored = await testPrisma.school.findUniqueOrThrow({
+      where: { id: session.activeSchool.id },
+    })
+    expect(stored.name).toBe('Oak Ridge School')
+    expect(await testPrisma.schoolModule.count({ where: { schoolId: session.activeSchool.id } })).toBe(
+      0,
+    )
+  })
+
+  it('rejects invalid branding and MGT emails', async () => {
     const session = await createSession()
 
     const badLogo = await request(app)
@@ -212,12 +255,6 @@ describe('school endpoints and tenant isolation', () => {
       .set('Authorization', `Bearer ${session.accessToken}`)
       .send({ settings: { mgtEmails: ['not-an-email'] } })
     expect(badMgt.status).toBe(400)
-
-    const badModule = await request(app)
-      .patch(`/api/schools/${session.activeSchool.id}`)
-      .set('Authorization', `Bearer ${session.accessToken}`)
-      .send({ modules: { fees: 'no' } })
-    expect(badModule.status).toBe(400)
   })
 
   it('rejects empty or invalid updates', async () => {

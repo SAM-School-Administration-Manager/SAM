@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { SLUG_REGEX } from '../../lib/slug.js'
 import { passwordSchema } from '../auth/auth.schemas.js'
-import { moduleTogglesSchema } from '../schools/schools.schemas.js'
+import { PAID_MODULE_KEYS } from '../../lib/schoolModules.js'
 
 const emailSchema = z.string().trim().toLowerCase().pipe(z.email())
 const idSchema = z.string().trim().min(1, 'Required')
@@ -63,33 +63,26 @@ export const activateSchoolSchema = z.preprocess(
 
 export type ActivateSchoolInput = z.infer<typeof activateSchoolSchema>
 
-const nonEmptyModuleToggles = moduleTogglesSchema.refine(
-  (value) => Object.values(value).some((entry) => entry !== undefined),
-  { message: 'Provide at least one module toggle' },
-)
-
-export const updateSchoolModulesSchema = z.object({
-  modules: nonEmptyModuleToggles,
+export const grantSchoolModuleSchema = z.object({
+  moduleKey: z.enum(PAID_MODULE_KEYS),
+  endsAt: z
+    .string()
+    .trim()
+    .min(1, 'Choose an end date')
+    .refine((value) => !Number.isNaN(new Date(value).getTime()), 'Enter a valid end date'),
+  reason: z.string().trim().max(500, 'Reason is too long').optional(),
 })
 
-export type UpdateSchoolModulesInput = z.infer<typeof updateSchoolModulesSchema>
+export type GrantSchoolModuleInput = z.infer<typeof grantSchoolModuleSchema>
 
-export const putModuleDefaultsSchema = z.preprocess(
-  (value) => {
-    if (
-      value &&
-      typeof value === 'object' &&
-      !Array.isArray(value) &&
-      'modules' in (value as Record<string, unknown>)
-    ) {
-      return value
-    }
-    return { modules: value }
-  },
-  z.object({ modules: nonEmptyModuleToggles }),
+export const revokeSchoolModuleSchema = z.preprocess(
+  (value) => value ?? {},
+  z.object({
+    reason: z.string().trim().max(500, 'Reason is too long').optional(),
+  }),
 )
 
-export type PutModuleDefaultsInput = z.infer<typeof putModuleDefaultsSchema>
+export type RevokeSchoolModuleInput = z.infer<typeof revokeSchoolModuleSchema>
 
 export const listPlatformAuditLogsQuerySchema = z.object({
   schoolId: idSchema.optional(),

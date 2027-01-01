@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules } from '../../lib/schoolModules.js'
+import { getEffectiveModules } from '../../lib/schoolModules.js'
 import { checkSlugAvailability, type SlugAvailability } from '../../lib/slug.js'
 import type { UpdateSchoolInput } from './schools.schemas.js'
 
@@ -12,7 +12,6 @@ const schoolSelect = {
   slug: true,
   status: true,
   settings: true,
-  modules: true,
   createdAt: true,
   updatedAt: true,
 } as const
@@ -23,22 +22,18 @@ function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, un
     : {}
 }
 
-function withResolvedModules<T extends { modules: Prisma.JsonValue }>(school: T) {
-  return { ...school, modules: resolveModules(school.modules) }
-}
-
 export async function getSchool(schoolId: string) {
   const school = await prisma.school.findUnique({ where: { id: schoolId }, select: schoolSelect })
   if (!school) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
   }
-  return withResolvedModules(school)
+  return { ...school, modules: await getEffectiveModules(schoolId) }
 }
 
 export async function updateSchool(schoolId: string, actorUserId: string, input: UpdateSchoolInput) {
   const current = await prisma.school.findUnique({
     where: { id: schoolId },
-    select: { settings: true, modules: true },
+    select: { settings: true },
   })
   if (!current) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
@@ -54,24 +49,11 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       ? { ...asRecord(current.settings), ...settingsUpdates }
       : undefined
 
-  const moduleUpdates = input.modules
-    ? Object.fromEntries(Object.entries(input.modules).filter(([, value]) => value !== undefined))
-    : undefined
-  const nextModules =
-    moduleUpdates && Object.keys(moduleUpdates).length > 0
-      ? { ...resolveModules(current.modules), ...moduleUpdates }
-      : undefined
-
   const changedFields: string[] = []
   if (input.name !== undefined) changedFields.push('name')
   if (settingsUpdates) {
     for (const key of Object.keys(settingsUpdates)) {
       changedFields.push(`settings.${key}`)
-    }
-  }
-  if (moduleUpdates) {
-    for (const key of Object.keys(moduleUpdates)) {
-      changedFields.push(`modules.${key}`)
     }
   }
 
@@ -81,7 +63,6 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       data: {
         ...(input.name !== undefined ? { name: input.name } : {}),
         ...(nextSettings !== undefined ? { settings: nextSettings as Prisma.InputJsonValue } : {}),
-        ...(nextModules !== undefined ? { modules: nextModules as Prisma.InputJsonValue } : {}),
       },
       select: schoolSelect,
     })
@@ -103,7 +84,7 @@ export async function updateSchool(schoolId: string, actorUserId: string, input:
       metadata: { fields: changedFields },
     })
 
-    return withResolvedModules(school)
+    return { ...school, modules: await getEffectiveModules(schoolId, tx) }
   })
 }
 

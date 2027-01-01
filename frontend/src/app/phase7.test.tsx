@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { BASELINE_MODULES } from '../test/fixtures'
 import type {
   BillingInvoice,
   BillingPayment,
@@ -102,6 +103,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: BASELINE_MODULES,
 }
 
 const onboardingComplete = {
@@ -221,26 +223,6 @@ const modulePricing: ModulePricingPublic[] = [
     isPlaceholder: true,
     sortOrder: 4,
   },
-  {
-    key: 'timetable',
-    name: 'Timetable',
-    description: 'Class periods, subject slots and teacher schedules.',
-    highlights: ['Configurable period structure', 'Class and teacher timetables'],
-    pricePerTerm: 15000,
-    pricePerYear: 150000,
-    isPlaceholder: true,
-    sortOrder: 5,
-  },
-  {
-    key: 'website',
-    name: 'Website',
-    description: 'A public school website with a builder and custom domains.',
-    highlights: ['Page builder and publishing', 'School subdomain and custom domain'],
-    pricePerTerm: 20000,
-    pricePerYear: 200000,
-    isPlaceholder: true,
-    sortOrder: 6,
-  },
 ]
 
 const pricingNote =
@@ -359,13 +341,11 @@ describe('phase 7 — pricing, billing and payments', () => {
       'Fees',
       'Announcements',
       'Admissions',
-      'Timetable',
-      'Website',
     ])
     expect(within(cards[0]!).getAllByText(/NGN 25,000/).length).toBeGreaterThan(0)
     expect(within(cards[1]!).getAllByText(/NGN 30,000/).length).toBeGreaterThan(0)
     expect(within(cards[1]!).getByText('Paystack collection and receipts')).toBeInTheDocument()
-    expect(within(modulesRegion).getAllByText('Placeholder price')).toHaveLength(6)
+    expect(within(modulesRegion).getAllByText('Placeholder price')).toHaveLength(4)
     for (const card of cards) {
       expect(within(card).getByRole('link', { name: /start with core workspace/i })).toHaveAttribute(
         'href',
@@ -469,7 +449,7 @@ describe('phase 7 — pricing, billing and payments', () => {
       '6',
     )
     expect(screen.getByRole('heading', { name: 'Modules & pricing' })).toBeInTheDocument()
-    expect(screen.getAllByText('Placeholder price')).toHaveLength(6)
+    expect(screen.getAllByText('Placeholder price')).toHaveLength(4)
     expect(screen.queryByRole('button', { name: /upgrade/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /downgrade/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /change plan/i })).not.toBeInTheDocument()

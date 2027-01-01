@@ -4,7 +4,7 @@ import { env } from '../../config/env.js'
 import { recordAudit } from '../../lib/audit.js'
 import { createDefaultSitePages } from '../site/site.defaults.js'
 import { ensureSchoolSubscription } from '../billing/billing.service.js'
-import { getModuleDefaults } from '../../lib/moduleDefaults.js'
+import { DEFAULT_MODULES, getEffectiveModulesForSchools, type Db } from '../../lib/schoolModules.js'
 import { AppError } from '../../lib/errors.js'
 import { getOnboardingState } from '../../lib/onboarding.js'
 import { hashPassword, verifyPassword } from '../../lib/password.js'
@@ -59,15 +59,20 @@ function toPublicUser(user: UserRow) {
   }
 }
 
-function serializeSchools(memberships: MembershipRow[]) {
+async function serializeSchools(memberships: MembershipRow[], db: Db = prisma) {
   const active = memberships.filter(
     (membership) => membership.status === 'ACTIVE' && membership.school.status === 'ACTIVE',
+  )
+  const modulesBySchool = await getEffectiveModulesForSchools(
+    active.map((membership) => membership.school.id),
+    db,
   )
   const schools = active.map((membership) => ({
     id: membership.school.id,
     name: membership.school.name,
     slug: membership.school.slug,
     role: membership.role,
+    modules: modulesBySchool.get(membership.school.id) ?? { ...DEFAULT_MODULES },
   }))
   return { schools, activeSchool: schools[0] ?? null }
 }
@@ -195,13 +200,12 @@ export async function signup(input: SignupInput) {
         select: sessionUserSelect,
       })
 
-      const defaultModules = await getModuleDefaults(tx)
       const school = await tx.school.create({
         data: {
           name: input.schoolName,
           slug,
           settings: { contactEmail: input.email },
-          modules: defaultModules as Prisma.InputJsonValue,
+          modules: DEFAULT_MODULES as Prisma.InputJsonValue,
         },
       })
 
@@ -227,7 +231,7 @@ export async function signup(input: SignupInput) {
         include: membershipInclude,
         orderBy: { createdAt: 'asc' },
       })
-      const { schools, activeSchool } = serializeSchools(memberships)
+      const { schools, activeSchool } = await serializeSchools(memberships, tx)
 
       return { user: toPublicUser(user), schools, activeSchool, ...tokens }
     })
@@ -283,7 +287,7 @@ export async function login(input: LoginInput) {
       )
     }
     const tokens = await storeRefreshToken(tx, user.id)
-    const { schools, activeSchool } = serializeSchools(memberships)
+    const { schools, activeSchool } = await serializeSchools(memberships, tx)
     return { user: toPublicUser(user), schools, activeSchool, ...tokens }
   })
   return {
@@ -341,7 +345,7 @@ export async function studentLogin(input: StudentLoginInput) {
       if (b.school.id === school.id) return 1
       return 0
     })
-    const { schools, activeSchool } = serializeSchools(memberships)
+    const { schools, activeSchool } = await serializeSchools(memberships, tx)
     return { user: toPublicUser(profile.user), schools, activeSchool, ...tokens }
   })
 
@@ -395,7 +399,7 @@ export async function me(userId: string) {
   }
 
   const { memberships, ...publicUser } = user
-  const { schools, activeSchool } = serializeSchools(memberships)
+  const { schools, activeSchool } = await serializeSchools(memberships)
   return {
     user: toPublicUser(publicUser),
     schools,

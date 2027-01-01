@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { FullPageLoader } from '../components/ui/FullPageLoader'
-import type { MembershipRole, OnboardingState, SchoolSummary } from '../lib/types'
+import type { MembershipRole, OnboardingState, SchoolModules, SchoolSummary } from '../lib/types'
 import { useAuth } from '../lib/useAuth'
 
 export function homeForRole(role: MembershipRole | undefined): string {
@@ -204,6 +204,20 @@ export function RequireRole({
       )
     }
     return <Navigate to={homeForRole(activeSchool?.role)} replace />
+  }
+  return children
+}
+
+export function RequireModule({
+  module,
+  children,
+}: {
+  module: keyof SchoolModules
+  children: ReactNode
+}) {
+  const { activeSchool } = useAuth()
+  if (activeSchool?.modules && !activeSchool.modules[module]) {
+    return <Navigate to={homeForRole(activeSchool.role)} replace />
   }
   return children
 }

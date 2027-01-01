@@ -3,7 +3,7 @@ import ExcelJS from 'exceljs'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules } from '../../lib/schoolModules.js'
+import { getEffectiveModules } from '../../lib/schoolModules.js'
 import { feeStatusService } from '../fees/feeStatus.service.js'
 import type {
   BroadsheetQuery,
@@ -1327,10 +1327,10 @@ export async function getStudentResult(schoolId: string, userId: string, termId:
 
   const school = await prisma.school.findUnique({
     where: { id: schoolId },
-    select: { settings: true, modules: true },
+    select: { settings: true },
   })
   const settings = asRecord(school?.settings)
-  if (settings.resultsFeeGating === true && resolveModules(school?.modules).fees) {
+  if (settings.resultsFeeGating === true && (await getEffectiveModules(schoolId)).fees) {
     const balance = await feeStatusService.getOutstandingBalance(schoolId, profile.id, termId)
     if (balance > 0) {
       throw new AppError(

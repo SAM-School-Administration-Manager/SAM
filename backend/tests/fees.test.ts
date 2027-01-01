@@ -7,7 +7,7 @@ import { resetMockPaystackTransactions } from '../src/lib/payments/index.js'
 import { getMockPaystackTransaction } from '../src/lib/payments/mock.js'
 import { hashPassword } from '../src/lib/password.js'
 import { schoolShortCode } from '../src/modules/fees/fees.shared.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 type AdminSession = {
   user: { id: string }
@@ -43,7 +43,9 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, 'fees')
+  return admin
 }
 
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {

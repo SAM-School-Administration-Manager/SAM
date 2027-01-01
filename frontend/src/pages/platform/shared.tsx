@@ -1,6 +1,6 @@
 import { useEffect, type ReactNode } from 'react'
 import { IconClose } from '../../components/icons'
-import type { Pagination, SchoolModules } from '../../lib/types'
+import type { Pagination } from '../../lib/types'
 
 export const platformCardClass =
   'rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5'
@@ -21,96 +21,6 @@ export const platformInputClass =
   'h-11 w-full rounded-xl border border-outline-variant bg-surface px-md font-body text-body-md text-on-surface placeholder:text-outline focus:outline-none focus:ring-2 focus:ring-primary'
 
 export const platformLabelClass = 'font-label text-label-md text-on-surface'
-
-export const MODULE_OPTIONS: Array<{
-  key: keyof SchoolModules
-  label: string
-  description: string
-}> = [
-  {
-    key: 'results',
-    label: 'Results & report cards',
-    description: 'Term results, broadsheets and report cards.',
-  },
-  {
-    key: 'fees',
-    label: 'Fees & payments',
-    description: 'Fee schedules, invoices and payment records.',
-  },
-  {
-    key: 'announcements',
-    label: 'Announcements',
-    description: 'School, class and staff notices with notifications.',
-  },
-  {
-    key: 'admissions',
-    label: 'Admissions',
-    description: 'Applications and applicant intake.',
-  },
-  {
-    key: 'timetable',
-    label: 'Timetable',
-    description: 'Class and exam timetables.',
-  },
-  {
-    key: 'website',
-    label: 'Public school website',
-    description: 'The public facing school site and pages.',
-  },
-]
-
-export const DEFAULT_MODULES: SchoolModules = {
-  results: true,
-  fees: true,
-  announcements: true,
-  admissions: true,
-  timetable: true,
-  website: true,
-}
-
-export function ModuleCheckboxes({
-  modules,
-  onChange,
-  disabled = false,
-}: {
-  modules: SchoolModules
-  onChange: (next: SchoolModules) => void
-  disabled?: boolean
-}) {
-  return (
-    <div className="grid grid-cols-1 gap-sm sm:grid-cols-2">
-      {MODULE_OPTIONS.map((option) => {
-        const enabled = Boolean(modules[option.key])
-        return (
-          <label
-            key={option.key}
-            className={`flex cursor-pointer items-start justify-between gap-md rounded-xl border p-md transition-colors ${
-              enabled
-                ? 'border-primary/40 bg-surface-container-low'
-                : 'border-outline-variant/60 bg-surface'
-            }`}
-          >
-            <span className="min-w-0">
-              <span className="block font-label text-label-md text-on-surface">{option.label}</span>
-              <span className="mt-[2px] block font-body text-body-sm text-on-surface-variant">
-                {option.description}
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={enabled}
-              disabled={disabled}
-              onChange={(event) =>
-                onChange({ ...modules, [option.key]: event.target.checked })
-              }
-              className="mt-[2px] h-5 w-5 shrink-0 accent-primary"
-            />
-          </label>
-        )
-      })}
-    </div>
-  )
-}
 
 export function PlatformStatusBadge({
   status,

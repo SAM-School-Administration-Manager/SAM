@@ -81,6 +81,43 @@ model School {
   subscription         Subscription?
   billingInvoices      BillingInvoice[]
   billingPayments      BillingPayment[]
+  moduleEntitlements   SchoolModule[]
+}
+
+enum SchoolModuleKey {
+  ADMISSIONS
+  FEES
+  RESULTS
+  ANNOUNCEMENTS
+}
+
+enum SchoolModuleSource {
+  PAID
+  COMP
+}
+
+/// Per-school paid/core module entitlements. Website is always-on core and is
+/// not stored here; timetable is hidden/disabled. A row represents the current
+/// entitlement for one module on one school.
+model SchoolModule {
+  id              String             @id @default(cuid())
+  schoolId        String
+  moduleKey       SchoolModuleKey
+  source          SchoolModuleSource @default(COMP)
+  startsAt        DateTime           @default(now())
+  endsAt          DateTime?
+  revokedAt       DateTime?
+  grantedByUserId String?
+  note            String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  school        School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  grantedByUser User?  @relation("SchoolModuleGrantedBy", fields: [grantedByUserId], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, moduleKey])
+  @@index([schoolId])
+  @@index([endsAt])
 }
 
 enum SubscriptionStatus {
@@ -303,6 +340,7 @@ model User {
   reviewedAdmissions  AdmissionApplication[] @relation("AdmissionReviewer")
   timetableSlots      TimetableSlot[]      @relation("TimetableSlotStaff")
   billingPaymentsRecorded BillingPayment[] @relation("BillingPaymentRecordedBy")
+  moduleGrants            SchoolModule[]       @relation("SchoolModuleGrantedBy")
   notificationPreference NotificationPreference?
 }
 

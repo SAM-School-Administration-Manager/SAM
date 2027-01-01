@@ -59,15 +59,16 @@ export function StaffLayout() {
             <NavLink to="/staff" end className={navLinkClass}>
               Home
             </NavLink>
-            <NavLink to="/staff/scores" className={navLinkClass}>
-              Scores
-            </NavLink>
-            <NavLink to="/staff/timetable" className={navLinkClass}>
-              Timetable
-            </NavLink>
-            <NavLink to="/staff/announcements" className={navLinkClass}>
-              Announcements
-            </NavLink>
+            {activeSchool.modules?.results && (
+              <NavLink to="/staff/scores" className={navLinkClass}>
+                Scores
+              </NavLink>
+            )}
+            {activeSchool.modules?.announcements && (
+              <NavLink to="/staff/announcements" className={navLinkClass}>
+                Announcements
+              </NavLink>
+            )}
             <NavLink to="/staff/channels" className={navLinkClass}>
               Channels
             </NavLink>

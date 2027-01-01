@@ -94,8 +94,8 @@ export function useSchoolSetupChecklist() {
       done: true,
     },
     {
-      title: 'Configure school profile & modules',
-      detail: 'Add your motto, logo or contact details, and choose which modules are active.',
+      title: 'Configure school profile',
+      detail: 'Add your motto, logo, brand colours or contact details.',
       done: Boolean(profileDone),
       to: '/admin/settings',
       action: 'School settings',

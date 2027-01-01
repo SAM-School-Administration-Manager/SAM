@@ -11,7 +11,7 @@ import {
   ensureSchoolSubscription,
   scheduleRenewalReminders,
 } from '../src/modules/billing/billing.service.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const PASSWORD = 'password123'
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -38,7 +38,9 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id)
+  return admin
 }
 
 async function createPlatformAdmin(email = 'platform@sam.test') {
@@ -163,14 +165,12 @@ describe('Phase 7 — billing & plan enforcement', () => {
       studentMax: 30,
       features: { customDomain: false, smsCreditsAllowance: 0 },
     })
-    expect(plansRes.body.modules).toHaveLength(6)
+    expect(plansRes.body.modules).toHaveLength(4)
     expect(plansRes.body.modules.map((module: { key: string }) => module.key)).toEqual([
       'results',
       'fees',
       'announcements',
       'admissions',
-      'timetable',
-      'website',
     ])
     for (const module of plansRes.body.modules) {
       expect(module).toMatchObject({ isPlaceholder: true })

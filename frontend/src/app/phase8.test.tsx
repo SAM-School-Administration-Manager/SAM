@@ -7,6 +7,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { ToastProvider, useToast } from '../components/ui/Toast'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { BASELINE_MODULES } from '../test/fixtures'
 import type {
   BillingInvoice,
   BillingSubscription,
@@ -17,6 +18,7 @@ import type {
   PlatformSchoolDetailResponse,
   PlatformSchoolSummary,
   SchoolDetail,
+  SchoolModulesOverview,
 } from '../lib/types'
 import { AppRoutes } from './AppRoutes'
 
@@ -141,6 +143,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: BASELINE_MODULES,
 }
 
 const adminMe = {
@@ -217,23 +220,67 @@ const schoolDetailBase: SchoolDetail = {
   slug: 'bright-stars-academy',
   status: 'ACTIVE',
   settings: { contactEmail: 'ada@example.com' },
-  modules: {
-    results: true,
-    fees: true,
-    announcements: true,
-    admissions: true,
-    timetable: true,
-    website: true,
-  },
+  modules: BASELINE_MODULES,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-20T00:00:00.000Z',
+}
+
+const MODULE_ACTIVATION_NOTE =
+  'Paid module activation is paused until final module prices and academic period dates are configured.'
+
+function makeModuleAccess(
+  active?: Partial<Record<'results' | 'fees' | 'announcements' | 'admissions', {
+    endsAt?: string | null
+    note?: string | null
+  }>>,
+): SchoolModulesOverview {
+  const catalog = [
+    { key: 'results', name: 'Results', description: 'Grading, term results and printable report cards.' },
+    { key: 'fees', name: 'Fees', description: 'Fee schedules, student invoices and online collection.' },
+    { key: 'announcements', name: 'Announcements', description: 'School notices delivered to the right audience.' },
+    { key: 'admissions', name: 'Admissions', description: 'Online applications and an applicant review pipeline.' },
+  ] as const
+  return {
+    core: {
+      key: 'website',
+      name: 'Website',
+      description: 'A public school website with a builder and custom domains.',
+      enabled: true,
+    },
+    modules: catalog.map((module) => {
+      const access = active?.[module.key]
+      if (!access) {
+        return {
+          ...module,
+          enabled: false,
+          status: 'INACTIVE' as const,
+          source: null,
+          startsAt: null,
+          endsAt: null,
+          revokedAt: null,
+          note: null,
+        }
+      }
+      return {
+        ...module,
+        enabled: true,
+        status: 'ACTIVE' as const,
+        source: 'COMP' as const,
+        startsAt: '2027-01-01T00:00:00.000Z',
+        endsAt: access.endsAt ?? null,
+        revokedAt: null,
+        note: access.note ?? null,
+      }
+    }),
+    activation: { available: false, note: MODULE_ACTIVATION_NOTE },
+  }
 }
 
 function makeDetailResponse(
   overrides: Partial<PlatformSchoolDetailResponse> = {},
 ): PlatformSchoolDetailResponse {
   return {
-    school: { ...schoolDetailBase },
+    school: { ...schoolDetailBase, moduleAccess: makeModuleAccess() },
     subscription: makeSubscription(),
     plan: freePlan,
     pendingPlan: null,
@@ -410,10 +457,7 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
       'href',
       '/platform/audit-logs',
     )
-    expect(within(nav).getByRole('link', { name: 'Module defaults' })).toHaveAttribute(
-      'href',
-      '/platform/module-defaults',
-    )
+    expect(within(nav).queryByRole('link', { name: 'Module defaults' })).not.toBeInTheDocument()
 
     const schoolsCall = requests.find(
       (request) => request.path === '/api/platform/schools' && request.method === 'GET',
@@ -644,19 +688,53 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(screen.queryByText('TempPass123!')).not.toBeInTheDocument()
   })
 
-  it('loads school detail and saves modules, comp and pricing controls', async () => {
+  it('loads school detail, grants and revokes complimentary module access and saves comp and pricing controls', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     let detail = makeDetailResponse()
+    const applyOverview = (overview: SchoolModulesOverview) => {
+      const effective = {
+        website: true,
+        timetable: false,
+        results: overview.modules.find((module) => module.key === 'results')?.enabled ?? false,
+        fees: overview.modules.find((module) => module.key === 'fees')?.enabled ?? false,
+        announcements:
+          overview.modules.find((module) => module.key === 'announcements')?.enabled ?? false,
+        admissions:
+          overview.modules.find((module) => module.key === 'admissions')?.enabled ?? false,
+      }
+      detail = {
+        ...detail,
+        school: { ...detail.school, modules: effective, moduleAccess: overview },
+      }
+    }
     const requests = installFetch((request) => {
       const auth = makeAuthHandler(platformMe)(request)
       if (auth) return auth
       if (request.path === '/api/platform/schools/school-1' && request.method === 'GET') {
         return jsonResponse(detail)
       }
-      if (request.path === '/api/platform/schools/school-1/modules' && request.method === 'PATCH') {
-        const body = request.body as { modules: SchoolDetail['modules'] }
-        detail = { ...detail, school: { ...detail.school, modules: body.modules } }
-        return jsonResponse({ modules: body.modules })
+      if (
+        request.path === '/api/platform/schools/school-1/modules/grant' &&
+        request.method === 'POST'
+      ) {
+        const body = request.body as {
+          moduleKey: 'results' | 'fees' | 'announcements' | 'admissions'
+          endsAt: string
+          reason?: string
+        }
+        const overview = makeModuleAccess({
+          [body.moduleKey]: { endsAt: body.endsAt, note: body.reason ?? null },
+        })
+        applyOverview(overview)
+        return jsonResponse(overview)
+      }
+      const revokeMatch = /\/api\/platform\/schools\/school-1\/modules\/([^/]+)\/revoke$/.exec(
+        request.path,
+      )
+      if (revokeMatch && request.method === 'POST') {
+        const overview = makeModuleAccess()
+        applyOverview(overview)
+        return jsonResponse(overview)
       }
       if (
         request.path === '/api/platform/schools/school-1/billing/comp' &&
@@ -705,30 +783,50 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(screen.queryByLabelText('Extend trial (days)')).not.toBeInTheDocument()
     expect(screen.queryByText('Trial ends')).not.toBeInTheDocument()
     expect(screen.getByText('Free')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Modules' })).toBeInTheDocument()
+    expect(screen.getByText(MODULE_ACTIVATION_NOTE)).toBeInTheDocument()
+    expect(screen.getByText('Always active')).toBeInTheDocument()
+    expect(screen.getAllByText('Inactive')).toHaveLength(4)
+    expect(screen.queryByRole('button', { name: 'Save modules' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Fees & payments/i })).not.toBeInTheDocument()
 
-    // Toggle a module and save.
-    const feesCheckbox = screen.getByRole('checkbox', { name: /Fees & payments/i })
-    expect(feesCheckbox).toBeChecked()
-    await browser.click(feesCheckbox)
-    await browser.click(screen.getByRole('button', { name: 'Save modules' }))
+    // Grant complimentary access to a module for a chosen period.
+    await browser.selectOptions(screen.getByLabelText('Module'), 'fees')
+    await browser.type(screen.getByLabelText('Ends'), '2027-06-30')
+    await browser.type(screen.getByLabelText('Reason / note'), 'Pilot')
+    await browser.click(screen.getByRole('button', { name: 'Grant access' }))
+    const expectedEndsAt = new Date('2027-06-30T23:59:59.999').toISOString()
     await waitFor(() => {
       const call = requests.find(
         (request) =>
-          request.path === '/api/platform/schools/school-1/modules' &&
-          request.method === 'PATCH',
+          request.path === '/api/platform/schools/school-1/modules/grant' &&
+          request.method === 'POST',
       )
       expect(call?.body).toEqual({
-        modules: {
-          results: true,
-          fees: false,
-          announcements: true,
-          admissions: true,
-          timetable: true,
-          website: true,
-        },
+        moduleKey: 'fees',
+        endsAt: expectedEndsAt,
+        reason: 'Pilot',
       })
     })
-    expect(await screen.findByText('School modules updated.')).toBeInTheDocument()
+    expect(await screen.findByText('Complimentary module access granted.')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: 'Revoke Fees' }),
+    ).toBeInTheDocument()
+
+    // Revoke the grant early.
+    await browser.click(screen.getByRole('button', { name: 'Revoke Fees' }))
+    await waitFor(() => {
+      const call = requests.find(
+        (request) =>
+          request.path === '/api/platform/schools/school-1/modules/fees/revoke' &&
+          request.method === 'POST',
+      )
+      expect(call?.body).toEqual({ reason: 'Revoked by platform admin' })
+    })
+    expect(await screen.findByText('Module access revoked.')).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Revoke Fees' })).not.toBeInTheDocument(),
+    )
 
     // Comp subscription.
     const compInput = screen.getByLabelText('Complimentary months')
@@ -994,60 +1092,6 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
         ),
       ).toBe(true),
     )
-  })
-
-  it('loads and saves module defaults', async () => {
-    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
-    const defaults = {
-      results: true,
-      fees: true,
-      announcements: true,
-      admissions: true,
-      timetable: true,
-      website: false,
-    }
-    const requests = installFetch((request) => {
-      const auth = makeAuthHandler(platformMe)(request)
-      if (auth) return auth
-      if (request.path === '/api/platform/module-defaults' && request.method === 'GET') {
-        return jsonResponse({ defaults })
-      }
-      if (request.path === '/api/platform/module-defaults' && request.method === 'PUT') {
-        const body = request.body as { defaults: typeof defaults }
-        return jsonResponse({ defaults: body.defaults })
-      }
-      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
-    })
-
-    const browser = userEvent.setup()
-    renderAt('/platform/module-defaults')
-
-    expect(
-      await screen.findByRole('heading', { name: 'Module defaults' }),
-    ).toBeInTheDocument()
-    expect(
-      screen.getByText(
-        /Applied to newly created schools; existing schools can be changed per-school from school detail\./i,
-      ),
-    ).toBeInTheDocument()
-
-    const feesCheckbox = await screen.findByRole('checkbox', { name: /Fees & payments/i })
-    expect(feesCheckbox).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: /Public school website/i })).not.toBeChecked()
-
-    await browser.click(feesCheckbox)
-    await browser.click(screen.getByRole('button', { name: 'Save defaults' }))
-
-    await waitFor(() => {
-      const call = requests.find(
-        (request) =>
-          request.path === '/api/platform/module-defaults' && request.method === 'PUT',
-      )
-      expect(call?.body).toEqual({
-        defaults: { ...defaults, fees: false },
-      })
-    })
-    expect(await screen.findByText('Module defaults saved.')).toBeInTheDocument()
   })
 
   it('renders an ErrorBoundary fallback when a child throws', () => {

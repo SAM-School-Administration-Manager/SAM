@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { ACTIVE_MODULES } from '../test/fixtures'
 import { AppRoutes } from './AppRoutes'
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -46,6 +47,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: ACTIVE_MODULES,
 }
 
 const staffSchool = { ...adminSchool, role: 'STAFF' }

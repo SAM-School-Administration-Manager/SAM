@@ -1,10 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { BASELINE_MODULES } from '../test/fixtures'
 import { AppRoutes } from './AppRoutes'
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -51,6 +52,7 @@ const schoolSummary = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: BASELINE_MODULES,
 }
 
 const mePayload = {
@@ -66,14 +68,7 @@ const schoolDetail = {
   slug: 'bright-stars-academy',
   status: 'ACTIVE',
   settings: { contactEmail: 'ada@example.com' },
-  modules: {
-    results: true,
-    fees: true,
-    announcements: true,
-    admissions: true,
-    timetable: true,
-    website: true,
-  },
+  modules: BASELINE_MODULES,
   createdAt: '2026-12-18T00:00:00.000Z',
   updatedAt: '2026-12-18T00:00:00.000Z',
 }
@@ -166,7 +161,7 @@ describe('frontend routes and guards', () => {
     expect(window.localStorage.getItem('sam.refreshToken')).toBeNull()
   })
 
-  it('loads school settings and saves profile, modules and brand colours', async () => {
+  it('loads school settings and saves profile settings without module toggles', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
     const requests: Array<{ method: string; url: string; body?: string }> = []
     vi.stubGlobal(
@@ -185,12 +180,10 @@ describe('frontend routes and guards', () => {
         if (url.endsWith('/schools/school-1') && method === 'PATCH') {
           const body = JSON.parse(String(init?.body)) as {
             settings: Record<string, unknown>
-            modules: Record<string, boolean>
           }
           return jsonResponse({
             ...schoolDetail,
             settings: { ...schoolDetail.settings, ...body.settings },
-            modules: body.modules,
           })
         }
         throw new Error(`Unexpected request: ${method} ${url}`)
@@ -201,10 +194,15 @@ describe('frontend routes and guards', () => {
     renderAt('/admin/settings')
 
     expect(await screen.findByRole('heading', { name: /school settings/i })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /Fees & payments/i })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('checkbox', { name: /Public school website/i }),
+    ).not.toBeInTheDocument()
+
     const motto = await screen.findByLabelText('Motto')
     await browser.type(motto, 'Knowledge and Service')
     await browser.type(screen.getByLabelText('MGT emails'), 'owner@example.com')
-    await browser.click(screen.getByLabelText(/Fees & payments/i))
+    await browser.click(screen.getByLabelText(/Require fees cleared to view results/i))
     await browser.click(screen.getByRole('button', { name: /save settings/i }))
 
     expect(await screen.findByText('School settings saved.')).toBeInTheDocument()
@@ -212,14 +210,222 @@ describe('frontend routes and guards', () => {
     expect(patch?.body).toBeDefined()
     const payload = JSON.parse(patch!.body!) as {
       settings: Record<string, unknown>
-      modules: Record<string, boolean>
+      modules?: unknown
     }
+    expect(payload).not.toHaveProperty('modules')
     expect(payload.settings).toMatchObject({
       motto: 'Knowledge and Service',
       mgtEmails: ['owner@example.com'],
       contactEmail: 'ada@example.com',
+      resultsFeeGating: true,
     })
-    expect(payload.modules).toMatchObject({ fees: false, results: true })
+  })
+
+  it('hides inactive paid module links and redirects guarded module routes', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const requestedPaths: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        const path = new URL(url).pathname
+        requestedPaths.push(path)
+        if (path === '/api/auth/refresh') {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (path === '/api/auth/me') return jsonResponse(mePayload)
+        if (path === '/api/schools/school-1') return jsonResponse(schoolDetail)
+        if (path === '/api/schools/school-1/billing') {
+          return jsonResponse({
+            plan: null,
+            subscription: null,
+            usage: { activeStudents: 0 },
+          })
+        }
+        if (path.endsWith('/notifications/unread-count')) {
+          return jsonResponse({ unreadCount: 0 })
+        }
+        if (path.endsWith('/academic/sessions')) return jsonResponse({ sessions: [] })
+        if (path.endsWith('/academic/classes')) return jsonResponse({ classes: [] })
+        if (path.endsWith('/academic/subjects')) return jsonResponse({ subjects: [] })
+        if (path.endsWith('/staff')) return jsonResponse({ staff: [] })
+        if (path.endsWith('/site/pages')) return jsonResponse({ pages: [] })
+        throw new Error(`Unexpected request: ${path}`)
+      }),
+    )
+
+    renderAt('/admin/fees')
+
+    expect(await screen.findByRole('heading', { name: /welcome, ada/i })).toBeInTheDocument()
+    expect(requestedPaths.some((path) => path.includes('/fees'))).toBe(false)
+    const nav = screen.getByRole('navigation', { name: 'Admin navigation' })
+    for (const label of ['Admissions', 'Fees', 'Results', 'Notices']) {
+      expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
+    }
+    expect(within(nav).getByRole('link', { name: 'School site' })).toHaveAttribute(
+      'href',
+      '/admin/website',
+    )
+    expect(within(nav).getByRole('link', { name: 'Modules' })).toHaveAttribute(
+      'href',
+      '/admin/modules',
+    )
+  })
+
+  it('shows active paid module links and renders the school modules overview', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const activeSchool = {
+      ...schoolSummary,
+      modules: { ...BASELINE_MODULES, results: true },
+    }
+    const activeMe = { ...mePayload, schools: [activeSchool], activeSchool }
+    const moduleOverview = {
+      core: {
+        key: 'website',
+        name: 'Website',
+        description: 'A public school website with a builder and custom domains.',
+        enabled: true,
+      },
+      modules: [
+        {
+          key: 'results',
+          name: 'Results',
+          description: 'Grading, term results and printable report cards.',
+          enabled: true,
+          status: 'ACTIVE',
+          source: 'COMP',
+          startsAt: '2027-01-01T00:00:00.000Z',
+          endsAt: '2027-06-30T23:59:59.999Z',
+          revokedAt: null,
+          note: 'Pilot',
+        },
+        {
+          key: 'fees',
+          name: 'Fees',
+          description: 'Fee schedules, student invoices and online collection.',
+          enabled: false,
+          status: 'INACTIVE',
+          source: null,
+          startsAt: null,
+          endsAt: null,
+          revokedAt: null,
+          note: null,
+        },
+        {
+          key: 'announcements',
+          name: 'Announcements',
+          description: 'School notices delivered to the right audience.',
+          enabled: false,
+          status: 'INACTIVE',
+          source: null,
+          startsAt: null,
+          endsAt: null,
+          revokedAt: null,
+          note: null,
+        },
+        {
+          key: 'admissions',
+          name: 'Admissions',
+          description: 'Online applications and an applicant review pipeline.',
+          enabled: false,
+          status: 'INACTIVE',
+          source: null,
+          startsAt: null,
+          endsAt: null,
+          revokedAt: null,
+          note: null,
+        },
+      ],
+      activation: {
+        available: false,
+        note: 'Paid module activation is paused until final module prices and academic period dates are configured.',
+      },
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        const path = new URL(url).pathname
+        if (path === '/api/auth/refresh') {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (path === '/api/auth/me') return jsonResponse(activeMe)
+        if (path === '/api/schools/school-1/modules') return jsonResponse(moduleOverview)
+        if (path.endsWith('/notifications/unread-count')) {
+          return jsonResponse({ unreadCount: 0 })
+        }
+        throw new Error(`Unexpected request: ${path}`)
+      }),
+    )
+
+    renderAt('/admin/modules')
+
+    expect(await screen.findByRole('heading', { name: 'Modules', level: 1 })).toBeInTheDocument()
+    expect(await screen.findByText('Always active')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Results' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Fees' })).toBeInTheDocument()
+    expect(screen.getByText(/Contact SAM to arrange activation\./i)).toBeInTheDocument()
+    const nav = screen.getByRole('navigation', { name: 'Admin navigation' })
+    expect(within(nav).getByRole('link', { name: 'Results' })).toHaveAttribute(
+      'href',
+      '/admin/results',
+    )
+    expect(within(nav).queryByRole('link', { name: 'Fees' })).not.toBeInTheDocument()
+    expect(within(nav).queryByRole('link', { name: 'Admissions' })).not.toBeInTheDocument()
+    expect(within(nav).getByRole('link', { name: 'School site' })).toBeInTheDocument()
+  })
+
+  it('hides inactive paid module links for staff and students and redirects guarded routes', async () => {
+    window.localStorage.setItem('sam.refreshToken', 'refresh-1')
+    const studentSchool = {
+      id: 'school-1',
+      name: 'Bright Stars Academy',
+      slug: 'bright-stars-academy',
+      role: 'STUDENT',
+      modules: BASELINE_MODULES,
+    }
+    const studentUser = {
+      id: 'student-user-1',
+      email: 'ada@students.example.com',
+      phone: '08012345678',
+      name: 'Ada Student',
+      platformRole: null,
+      mustChangePassword: false,
+    }
+    const requestedPaths: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        const path = new URL(url).pathname
+        requestedPaths.push(path)
+        if (path === '/api/auth/refresh') {
+          return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
+        }
+        if (path === '/api/auth/me') {
+          return jsonResponse({
+            user: studentUser,
+            schools: [studentSchool],
+            activeSchool: studentSchool,
+            onboarding: onboardingComplete,
+          })
+        }
+        if (path.endsWith('/notifications/unread-count')) {
+          return jsonResponse({ unreadCount: 0 })
+        }
+        throw new Error(`Unexpected request: ${path}`)
+      }),
+    )
+
+    renderAt('/student/results')
+
+    expect(await screen.findByRole('heading', { name: /welcome, ada/i })).toBeInTheDocument()
+    expect(requestedPaths.some((path) => path.includes('/results'))).toBe(false)
+    const nav = screen.getByRole('navigation', { name: 'Student navigation' })
+    for (const label of ['Fees', 'Results', 'Announcements']) {
+      expect(within(nav).queryByRole('link', { name: label })).not.toBeInTheDocument()
+    }
+    expect(within(nav).getByRole('link', { name: 'Channels' })).toBeInTheDocument()
   })
 
   it('creates an academic session from the academic setup page', async () => {
@@ -345,6 +551,7 @@ describe('frontend routes and guards', () => {
       name: 'Bright Stars Academy',
       slug: 'bright-stars-academy',
       role: 'STUDENT',
+      modules: BASELINE_MODULES,
     }
 
     vi.stubGlobal(
@@ -457,7 +664,7 @@ describe('frontend routes and guards', () => {
       name: 'Bright Stars Academy',
       slug: 'bright-stars-academy',
     }
-    const staffSchool = { ...inviteSchool, role: 'STAFF' }
+    const staffSchool = { ...inviteSchool, role: 'STAFF', modules: BASELINE_MODULES }
     const staffUser = {
       id: 'staff-user-1',
       email: 'grace@example.com',

@@ -2,7 +2,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import app from '../src/app.js'
 import { hashPassword } from '../src/lib/password.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 type AdminSession = {
   user: { id: string }
@@ -28,7 +28,9 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, ['results', 'fees'])
+  return admin
 }
 
 function auth(token: string) {

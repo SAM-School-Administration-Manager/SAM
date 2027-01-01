@@ -2,7 +2,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import app from '../src/app.js'
 import { hashPassword } from '../src/lib/password.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const PASSWORD = 'password123'
 const STUDENT_PASSWORD = 'StudentPass123!'
@@ -26,7 +26,9 @@ async function signupAdmin(email: string, schoolName: string): Promise<AdminSess
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id)
+  return admin
 }
 
 async function createPlatformAdmin(email = 'platform@sam.test') {
@@ -253,8 +255,8 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     const crossTimetable = await request(app)
       .get(`${baseB}/timetable/classes/${classA.id}`)
       .set(auth(adminB.accessToken))
-    expect(crossTimetable.status).toBe(404)
-    expect(crossTimetable.body.error.code).toBe('CLASS_NOT_FOUND')
+    expect(crossTimetable.status).toBe(403)
+    expect(crossTimetable.body.error.code).toBe('MODULE_DISABLED')
 
     const crossAdmission = await request(app)
       .get(`${baseB}/admissions/${applicationA.id}`)
@@ -452,8 +454,6 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       ['get', `${base}/site/pages`],
       ['get', `${base}/domains`],
       ['get', `${base}/admissions`],
-      ['get', `${base}/timetable/periods`],
-      ['put', `${base}/timetable/periods`],
       ['get', `${base}/results/grading`],
       ['get', `${base}/billing`],
       ['patch', `${base}/billing/subscription`],
@@ -463,9 +463,19 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       expect(res.status).toBe(403)
       expect(res.body.error.code).toBe('FORBIDDEN')
     }
-    expect((await request(app).get(`${base}/timetable/periods`).set(auth(student1.token))).status).toBe(
-      403,
-    )
+    for (const [method, path] of [
+      ['get', `${base}/timetable/periods`],
+      ['put', `${base}/timetable/periods`],
+    ] as const) {
+      const res = await (request(app) as any)[method](path).set(auth(staff.token)).send({})
+      expect(res.status).toBe(403)
+      expect(res.body.error.code).toBe('MODULE_DISABLED')
+    }
+    const studentTimetable = await request(app)
+      .get(`${base}/timetable/periods`)
+      .set(auth(student1.token))
+    expect(studentTimetable.status).toBe(403)
+    expect(studentTimetable.body.error.code).toBe('MODULE_DISABLED')
     expect((await request(app).post(`${base}/announcements`).set(auth(student1.token)).send({})).status).toBe(403)
 
     // Teacher scope: only assigned class/subject
@@ -528,7 +538,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       for (const path of [
         '/api/platform/schools',
         `/api/platform/schools/${schoolId}`,
-        '/api/platform/module-defaults',
+        `/api/platform/schools/${schoolId}/modules/grant`,
         '/api/platform/audit-logs',
         '/api/platform/billing/invoices',
       ]) {

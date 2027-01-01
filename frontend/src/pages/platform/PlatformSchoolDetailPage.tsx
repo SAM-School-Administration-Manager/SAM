@@ -14,12 +14,12 @@ import type {
   BillingSubscription,
   PlatformSchoolDetailResponse,
   PlatformSubscriptionResponse,
+  PaidModuleKey,
   SchoolModules,
+  SchoolModulesOverview,
   SubscriptionStatus,
 } from '../../lib/types'
 import {
-  DEFAULT_MODULES,
-  ModuleCheckboxes,
   PlatformDialog,
   PlatformStatusBadge,
   formatDateTime,
@@ -44,7 +44,6 @@ export function PlatformSchoolDetailPage() {
   const queryClient = useQueryClient()
   const toast = useToast()
 
-  const [modules, setModules] = useState<SchoolModules>(DEFAULT_MODULES)
   const [showSuspend, setShowSuspend] = useState(false)
   const [suspendReason, setSuspendReason] = useState('')
   const [suspendError, setSuspendError] = useState<string | null>(null)
@@ -52,6 +51,9 @@ export function PlatformSchoolDetailPage() {
   const [discountPercent, setDiscountPercent] = useState('')
   const [customPricePerTerm, setCustomPricePerTerm] = useState('')
   const [pricingNotes, setPricingNotes] = useState('')
+  const [grantModuleKey, setGrantModuleKey] = useState<PaidModuleKey>('results')
+  const [grantEndsAt, setGrantEndsAt] = useState('')
+  const [grantReason, setGrantReason] = useState('')
 
   const detailQuery = useQuery({
     queryKey: ['platform-school', schoolId],
@@ -63,7 +65,6 @@ export function PlatformSchoolDetailPage() {
 
   useEffect(() => {
     if (!detail) return
-    setModules(detail.school.modules)
     const subscription = detail.subscription
     setDiscountPercent(
       subscription && subscription.discountPercent > 0 ? String(subscription.discountPercent) : '',
@@ -83,25 +84,61 @@ export function PlatformSchoolDetailPage() {
     )
   }
 
-  const modulesMutation = useMutation({
-    mutationFn: (nextModules: SchoolModules) =>
-      apiFetch<{ modules: SchoolModules }>(`/platform/schools/${schoolId}/modules`, {
-        method: 'PATCH',
-        body: { modules: nextModules },
+  function applyModuleAccess(overview: SchoolModulesOverview) {
+    const effectiveModules: SchoolModules = {
+      website: true,
+      timetable: false,
+      results: overview.modules.find((module) => module.key === 'results')?.enabled ?? false,
+      fees: overview.modules.find((module) => module.key === 'fees')?.enabled ?? false,
+      announcements:
+        overview.modules.find((module) => module.key === 'announcements')?.enabled ?? false,
+      admissions:
+        overview.modules.find((module) => module.key === 'admissions')?.enabled ?? false,
+    }
+    queryClient.setQueryData<PlatformSchoolDetailResponse>(
+      ['platform-school', schoolId],
+      (current) =>
+        current
+          ? {
+              ...current,
+              school: {
+                ...current.school,
+                modules: effectiveModules,
+                moduleAccess: overview,
+              },
+            }
+          : current,
+    )
+  }
+
+  const grantModuleMutation = useMutation({
+    mutationFn: (body: { moduleKey: PaidModuleKey; endsAt: string; reason?: string }) =>
+      apiFetch<SchoolModulesOverview>(`/platform/schools/${schoolId}/modules/grant`, {
+        method: 'POST',
+        body,
       }),
-    onSuccess: (response) => {
-      setModules(response.modules)
-      queryClient.setQueryData<PlatformSchoolDetailResponse>(
-        ['platform-school', schoolId],
-        (current) =>
-          current
-            ? { ...current, school: { ...current.school, modules: response.modules } }
-            : current,
-      )
-      toast.success('School modules updated.')
+    onSuccess: (overview) => {
+      applyModuleAccess(overview)
+      setGrantReason('')
+      toast.success('Complimentary module access granted.')
     },
     onError: (error) => {
-      toast.error(error instanceof ApiError ? error.message : 'Could not update modules.')
+      toast.error(error instanceof ApiError ? error.message : 'Could not grant module access.')
+    },
+  })
+
+  const revokeModuleMutation = useMutation({
+    mutationFn: (moduleKey: PaidModuleKey) =>
+      apiFetch<SchoolModulesOverview>(
+        `/platform/schools/${schoolId}/modules/${moduleKey}/revoke`,
+        { method: 'POST', body: { reason: 'Revoked by platform admin' } },
+      ),
+    onSuccess: (overview) => {
+      applyModuleAccess(overview)
+      toast.success('Module access revoked.')
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Could not revoke module access.')
     },
   })
 
@@ -234,6 +271,7 @@ export function PlatformSchoolDetailPage() {
 
   const { school, subscription, plan, pendingPlan, usage, domains, stats, recentAuditLogs } =
     detail
+  const moduleAccess = school.moduleAccess
   const status = (subscription?.effectiveStatus ??
     subscription?.status ??
     null) as SubscriptionStatus | null
@@ -373,24 +411,165 @@ export function PlatformSchoolDetailPage() {
         <h2 id="school-modules-heading" className="font-title text-title-lg text-on-surface">
           Modules
         </h2>
-        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Control which modules are available for this school.
+        <p className="mt-xs max-w-2xl font-body text-body-sm text-on-surface-variant">
+          The website is always active. Grant complimentary or testing access to a paid module for
+          a chosen period, or revoke it early. Every grant and revoke is recorded in the audit log.
         </p>
+        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+          {moduleAccess.activation.note}
+        </p>
+
+        <div className="mt-md rounded-xl border border-primary/30 bg-surface-container-low p-md">
+          <div className="flex flex-wrap items-center justify-between gap-sm">
+            <div>
+              <p className="font-label text-label-sm uppercase text-on-surface-variant">Core</p>
+              <p className="mt-xs font-label text-label-md text-on-surface">
+                {moduleAccess.core.name}
+              </p>
+              <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+                {moduleAccess.core.description}
+              </p>
+            </div>
+            <span className="rounded-full bg-success/10 px-md py-xs font-label text-label-sm text-success">
+              Always active
+            </span>
+          </div>
+        </div>
+
+        <div className="mt-md flex flex-col gap-sm">
+          {moduleAccess.modules.map((module) => (
+            <article
+              key={module.key}
+              className="rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-sm">
+                <div className="min-w-0">
+                  <p className="font-label text-label-md text-on-surface">{module.name}</p>
+                  <p className="mt-[2px] font-body text-body-sm text-on-surface-variant">
+                    {module.description}
+                  </p>
+                </div>
+                <span
+                  className={`shrink-0 rounded-full border px-sm py-[2px] font-mono text-[11px] uppercase ${
+                    module.enabled
+                      ? 'border-success/30 bg-success/10 text-success'
+                      : module.status === 'EXPIRED'
+                        ? 'border-accent/30 bg-accent/10 text-on-surface'
+                        : 'border-outline-variant bg-surface-container text-on-surface-variant'
+                  }`}
+                >
+                  {module.status === 'ACTIVE'
+                    ? 'Active'
+                    : module.status === 'EXPIRED'
+                      ? 'Expired'
+                      : 'Inactive'}
+                </span>
+              </div>
+              {module.enabled && (
+                <div className="mt-sm flex flex-wrap items-center justify-between gap-sm">
+                  <div className="flex flex-wrap gap-sm font-body text-body-sm text-on-surface-variant">
+                    {module.source && (
+                      <span>
+                        {module.source === 'COMP' ? 'Complimentary/testing access' : 'Paid subscription'}
+                      </span>
+                    )}
+                    {module.startsAt && (
+                      <span>Starts {formatDateOnly(module.startsAt)}</span>
+                    )}
+                    <span>
+                      {module.endsAt ? `Ends ${formatDateOnly(module.endsAt)}` : 'No end date'}
+                    </span>
+                    {module.note && <span>Note: {module.note}</span>}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => revokeModuleMutation.mutate(module.key)}
+                    disabled={revokeModuleMutation.isPending}
+                    className={platformDangerButtonClass}
+                  >
+                    {revokeModuleMutation.isPending
+                      ? 'Revoking…'
+                      : `Revoke ${module.name}`}
+                  </button>
+                </div>
+              )}
+            </article>
+          ))}
+        </div>
+
         <form
-          className="mt-md flex flex-col gap-md"
+          className="mt-lg rounded-xl border border-outline-variant/70 bg-surface-container-low/60 p-md"
           onSubmit={(event) => {
             event.preventDefault()
-            modulesMutation.mutate(modules)
+            if (!grantEndsAt) {
+              toast.error('Choose an end date for this grant.')
+              return
+            }
+            const endsAt = new Date(`${grantEndsAt}T23:59:59.999`).toISOString()
+            grantModuleMutation.mutate({
+              moduleKey: grantModuleKey,
+              endsAt,
+              ...(grantReason.trim() ? { reason: grantReason.trim() } : {}),
+            })
           }}
         >
-          <ModuleCheckboxes modules={modules} onChange={setModules} />
-          <div className="flex justify-end">
+          <h3 className="font-title text-title-md text-on-surface">
+            Grant complimentary / testing access
+          </h3>
+          <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+            School admins cannot activate paid modules themselves. Use this to grant access for a
+            chosen period while module billing is arranged.
+          </p>
+          <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-3">
+            <div className="flex flex-col gap-xs">
+              <label htmlFor="grant-module" className="font-label text-label-md text-on-surface">
+                Module
+              </label>
+              <select
+                id="grant-module"
+                value={grantModuleKey}
+                onChange={(event) => setGrantModuleKey(event.target.value as PaidModuleKey)}
+                className={platformInputClass}
+              >
+                {moduleAccess.modules.map((module) => (
+                  <option key={module.key} value={module.key}>
+                    {module.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-col gap-xs">
+              <label htmlFor="grant-ends-at" className="font-label text-label-md text-on-surface">
+                Ends
+              </label>
+              <input
+                id="grant-ends-at"
+                type="date"
+                value={grantEndsAt}
+                onChange={(event) => setGrantEndsAt(event.target.value)}
+                className={platformInputClass}
+              />
+            </div>
+            <div className="flex flex-col gap-xs">
+              <label htmlFor="grant-reason" className="font-label text-label-md text-on-surface">
+                Reason / note
+              </label>
+              <input
+                id="grant-reason"
+                value={grantReason}
+                onChange={(event) => setGrantReason(event.target.value)}
+                placeholder="Pilot, testing, support…"
+                className={platformInputClass}
+              />
+            </div>
+          </div>
+          <div className="mt-md flex justify-end">
             <button
               type="submit"
-              disabled={modulesMutation.isPending}
+              disabled={grantModuleMutation.isPending}
               className={platformButtonClass}
             >
-              {modulesMutation.isPending ? 'Saving…' : 'Save modules'}
+              {grantModuleMutation.isPending ? 'Granting…' : 'Grant access'}
             </button>
           </div>
         </form>

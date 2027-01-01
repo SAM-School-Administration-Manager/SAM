@@ -3,7 +3,7 @@ import type { MembershipRole } from '@prisma/client'
 import { AppError } from '../lib/errors.js'
 import { getOnboardingState } from '../lib/onboarding.js'
 import { prisma } from '../lib/prisma.js'
-import { resolveModules, type ModuleKey } from '../lib/schoolModules.js'
+import { deriveModules, MODULE_LABELS, type ModuleKey } from '../lib/schoolModules.js'
 import { verifyAccessToken } from '../lib/jwt.js'
 import {
   isSubscriptionReadOnly,
@@ -86,7 +86,16 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
 
     const membership = await prisma.membership.findUnique({
       where: { userId_schoolId: { userId: req.authUser.id, schoolId } },
-      include: { school: { select: { status: true, modules: true } } },
+      include: {
+        school: {
+          select: {
+            status: true,
+            moduleEntitlements: {
+              select: { moduleKey: true, startsAt: true, endsAt: true, revokedAt: true },
+            },
+          },
+        },
+      },
     })
 
     if (!membership || membership.status !== 'ACTIVE' || membership.school.status !== 'ACTIVE') {
@@ -99,7 +108,7 @@ export function requireMembership(options: { param?: string } = {}): RequestHand
       role: membership.role,
       status: membership.status,
     }
-    req.schoolModules = resolveModules(membership.school.modules)
+    req.schoolModules = deriveModules(membership.school.moduleEntitlements)
 
     const subscription = await syncSubscriptionState(schoolId)
     if (
@@ -129,18 +138,10 @@ export function requireModule(...modules: ModuleKey[]): RequestHandler {
     }
     const disabled = modules.filter((module) => !req.schoolModules![module])
     if (disabled.length > 0) {
-      const labels: Record<ModuleKey, string> = {
-        results: 'Results',
-        fees: 'Fees',
-        announcements: 'Announcements',
-        admissions: 'Admissions',
-        timetable: 'Timetable',
-        website: 'Website',
-      }
       throw new AppError(
         403,
         'MODULE_DISABLED',
-        `${labels[disabled[0]!]} is disabled for this school`,
+        `${MODULE_LABELS[disabled[0]!]} is disabled for this school`,
         { modules: disabled },
       )
     }

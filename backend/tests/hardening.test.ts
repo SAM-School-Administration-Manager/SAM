@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import app from '../src/app.js'
 import { hashPassword } from '../src/lib/password.js'
 import { createRateLimiter, resetRateLimits } from '../src/middleware/rateLimit.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const PASSWORD = 'password123'
 
@@ -20,12 +20,14 @@ async function signupAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as {
+  const admin = res.body as {
     user: { id: string; email: string }
     activeSchool: { id: string; slug: string }
     accessToken: string
     refreshToken: string
   }
+  await grantTestModules(admin.activeSchool.id, 'announcements')
+  return admin
 }
 
 afterEach(() => {

@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { BASELINE_MODULES } from '../test/fixtures'
 import { AppRoutes } from './AppRoutes'
 
 function jsonResponse(data: unknown, status = 200): Response {
@@ -24,8 +25,22 @@ const mePayload = {
     platformRole: null,
     mustChangePassword: false,
   },
-  schools: [{ id: 'school-1', name: 'Bright Stars', slug: 'bright-stars', role: 'SCHOOL_ADMIN' }],
-  activeSchool: { id: 'school-1', name: 'Bright Stars', slug: 'bright-stars', role: 'SCHOOL_ADMIN' },
+  schools: [
+    {
+      id: 'school-1',
+      name: 'Bright Stars',
+      slug: 'bright-stars',
+      role: 'SCHOOL_ADMIN',
+      modules: BASELINE_MODULES,
+    },
+  ],
+  activeSchool: {
+    id: 'school-1',
+    name: 'Bright Stars',
+    slug: 'bright-stars',
+    role: 'SCHOOL_ADMIN',
+    modules: BASELINE_MODULES,
+  },
   onboarding: {
     required: false,
     mustChangePassword: false,
@@ -88,7 +103,7 @@ function installMockFetch(populated: boolean) {
           slug: 'bright-stars',
           status: 'ACTIVE',
           settings,
-          modules: {},
+          modules: BASELINE_MODULES,
           createdAt: '2026-01-01T00:00:00.000Z',
         })
       }

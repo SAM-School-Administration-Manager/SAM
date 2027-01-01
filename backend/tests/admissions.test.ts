@@ -2,7 +2,7 @@ import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import app from '../src/app.js'
 import { hashPassword } from '../src/lib/password.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 type AdminSession = {
   user: { id: string }
@@ -18,7 +18,9 @@ async function signup(email = 'admin@example.com', schoolName = 'Oak Ridge Schoo
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, 'admissions')
+  return admin
 }
 
 function auth(token: string) {
@@ -153,9 +155,11 @@ describe('Phase 6 — admissions pipeline', () => {
       ]),
     )
 
-    await testPrisma.school.update({
-      where: { id: admin.activeSchool.id },
-      data: { modules: { admissions: false } },
+    await testPrisma.schoolModule.update({
+      where: {
+        schoolId_moduleKey: { schoolId: admin.activeSchool.id, moduleKey: 'ADMISSIONS' },
+      },
+      data: { revokedAt: new Date() },
     })
     const disabled = await submitPublic({
       schoolSlug: admin.activeSchool.slug,

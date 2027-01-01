@@ -1,4 +1,4 @@
-import type { ModuleKey } from '../../lib/schoolModules.js'
+import type { PaidModuleKey } from '../../lib/schoolModules.js'
 
 /**
  * PLACEHOLDER MODULE PRICING — the owner will provide final per-module prices,
@@ -10,7 +10,7 @@ export const PLACEHOLDER_PRICING_NOTE =
   'Module prices shown are placeholders awaiting final per-module pricing configuration.'
 
 export type ModulePricingPublic = {
-  key: ModuleKey
+  key: PaidModuleKey
   name: string
   description: string
   highlights: string[]
@@ -62,26 +62,6 @@ const MODULE_PRICING_PLACEHOLDERS: readonly ModulePricingPublic[] = [
     pricePerYear: 200_000,
     isPlaceholder: true,
     sortOrder: 4,
-  },
-  {
-    key: 'timetable',
-    name: 'Timetable',
-    description: 'Class periods, subject slots and teacher schedules.',
-    highlights: ['Configurable period structure', 'Class and teacher timetables', 'Conflict checks'],
-    pricePerTerm: 15_000,
-    pricePerYear: 150_000,
-    isPlaceholder: true,
-    sortOrder: 5,
-  },
-  {
-    key: 'website',
-    name: 'Website',
-    description: 'A public school website with a builder and custom domains.',
-    highlights: ['Page builder and publishing', 'School subdomain and custom domain', 'Public site settings'],
-    pricePerTerm: 20_000,
-    pricePerYear: 200_000,
-    isPlaceholder: true,
-    sortOrder: 6,
   },
 ]
 

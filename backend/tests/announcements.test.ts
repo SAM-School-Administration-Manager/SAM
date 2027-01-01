@@ -7,7 +7,7 @@ import {
   getCapturedProviderMessages,
 } from '../src/lib/providers/index.js'
 import { processOutboxBatch } from '../src/workers/outbox.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 type AdminSession = {
   user: { id: string }
@@ -23,7 +23,9 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, 'announcements')
+  return admin
 }
 
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {

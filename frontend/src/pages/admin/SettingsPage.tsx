@@ -4,21 +4,8 @@ import { Alert } from '../../components/ui/Alert'
 import { TextField } from '../../components/ui/TextField'
 import { useToast } from '../../components/ui/Toast'
 import { ApiError, apiDownload, apiFetch, fieldErrorsFrom } from '../../lib/api'
-import type { SchoolDetail, SchoolModules } from '../../lib/types'
+import type { SchoolDetail } from '../../lib/types'
 import { useAuth } from '../../lib/useAuth'
-
-const MODULE_OPTIONS: Array<{
-  key: keyof SchoolModules
-  label: string
-  description: string
-}> = [
-  { key: 'results', label: 'Results & report cards', description: 'Term results, broadsheets and report cards.' },
-  { key: 'fees', label: 'Fees & payments', description: 'Fee schedules, invoices and payment records.' },
-  { key: 'announcements', label: 'Announcements', description: 'School, class and staff notices with notifications.' },
-  { key: 'admissions', label: 'Admissions', description: 'Applications and applicant intake.' },
-  { key: 'timetable', label: 'Timetable', description: 'Class and exam timetables.' },
-  { key: 'website', label: 'Public school website', description: 'The public facing school site and pages.' },
-]
 
 type FormState = {
   name: string
@@ -35,7 +22,6 @@ type FormState = {
   paystackSubaccountName: string
   paystackBankName: string
   paystackAccountNumber: string
-  modules: SchoolModules
 }
 
 function toFormState(school: SchoolDetail): FormState {
@@ -60,7 +46,6 @@ function toFormState(school: SchoolDetail): FormState {
     paystackBankName: typeof settings.paystackBankName === 'string' ? settings.paystackBankName : '',
     paystackAccountNumber:
       typeof settings.paystackAccountNumber === 'string' ? settings.paystackAccountNumber : '',
-    modules: { ...school.modules },
   }
 }
 
@@ -129,7 +114,6 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
         paystackBankName: form.paystackBankName.trim(),
         paystackAccountNumber: form.paystackAccountNumber.trim(),
       },
-      modules: form.modules,
     })
   }
 
@@ -358,43 +342,6 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
       </section>
 
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
-        <h2 className="font-title text-title-lg text-on-surface">Modules</h2>
-        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Turn school modules on or off. Disabled modules stay hidden for your school.
-        </p>
-        <div className="mt-lg grid grid-cols-1 gap-sm sm:grid-cols-2">
-          {MODULE_OPTIONS.map((option) => {
-            const enabled = form.modules[option.key]
-            return (
-              <label
-                key={option.key}
-                className={`flex cursor-pointer items-start justify-between gap-md rounded-xl border p-md transition-colors ${
-                  enabled
-                    ? 'border-primary/40 bg-surface-container-low'
-                    : 'border-outline-variant/60 bg-surface'
-                }`}
-              >
-                <span className="min-w-0">
-                  <span className="block font-label text-label-md text-on-surface">{option.label}</span>
-                  <span className="mt-[2px] block font-body text-body-sm text-on-surface-variant">
-                    {option.description}
-                  </span>
-                </span>
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(event) =>
-                    update('modules', { ...form.modules, [option.key]: event.target.checked })
-                  }
-                  className="mt-[2px] h-5 w-5 shrink-0 accent-primary"
-                />
-              </label>
-            )
-          })}
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
         <h2 className="font-title text-title-lg text-on-surface">Data export</h2>
         <p className="mt-xs max-w-2xl font-body text-body-sm text-on-surface-variant">
           Download a full copy of this school&apos;s data — profile, academic setup, students,
@@ -440,7 +387,7 @@ export function SettingsPage() {
           School settings
         </h1>
         <p className="mt-xs font-body text-body-md text-on-surface-variant">
-          Update your school profile, brand colours, management emails and module toggles.
+          Update your school profile, brand colours, payment details and management emails.
         </p>
       </div>
 

@@ -31,26 +31,6 @@ const colorSchema = z
     'Use a 6-digit hex colour like #0F766E',
   )
 
-export const MODULE_KEYS = [
-  'results',
-  'fees',
-  'announcements',
-  'admissions',
-  'timetable',
-  'website',
-] as const
-
-export const moduleTogglesSchema = z
-  .object({
-    results: z.boolean().optional(),
-    fees: z.boolean().optional(),
-    announcements: z.boolean().optional(),
-    admissions: z.boolean().optional(),
-    timetable: z.boolean().optional(),
-    website: z.boolean().optional(),
-  })
-  .partial()
-
 export const updateSchoolSchema = z
   .object({
     name: z
@@ -97,14 +77,11 @@ export const updateSchoolSchema = z
       })
       .partial()
       .optional(),
-    modules: moduleTogglesSchema.optional(),
   })
-  .refine(
-    (data) => data.name !== undefined || data.settings !== undefined || data.modules !== undefined,
-    {
-      message: 'Provide a name, settings or modules to update',
-      path: ['name'],
-    },
-  )
+  .strict()
+  .refine((data) => data.name !== undefined || data.settings !== undefined, {
+    message: 'Provide a name or settings to update',
+    path: ['name'],
+  })
 
 export type UpdateSchoolInput = z.infer<typeof updateSchoolSchema>

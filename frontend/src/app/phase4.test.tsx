@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import * as navigation from '../lib/navigation'
 import { clearTokens } from '../lib/tokenStore'
+import { ACTIVE_MODULES } from '../test/fixtures'
 import type {
   FeeItem,
   Invoice,
@@ -51,6 +52,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: ACTIVE_MODULES,
 }
 const studentSchool = { ...adminSchool, role: 'STUDENT' }
 

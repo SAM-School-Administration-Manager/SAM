@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import app from '../src/app.js'
 import { env } from '../src/config/env.js'
 import { hashPassword } from '../src/lib/password.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const dnsMocks = vi.hoisted(() => ({
   lookupCname: vi.fn<(_hostname: string) => Promise<string[]>>(async () => []),
@@ -31,7 +31,9 @@ async function signup(email = 'site-admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, 'announcements')
+  return admin
 }
 
 async function createStaff(admin: AdminSession, email = 'staff@example.com') {

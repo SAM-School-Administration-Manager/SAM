@@ -9,9 +9,30 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 type AdminSession = {
   user: { id: string; email: string }
-  activeSchool: { id: string; name: string; slug: string }
+  activeSchool: {
+    id: string
+    name: string
+    slug: string
+    modules: {
+      results: boolean
+      fees: boolean
+      announcements: boolean
+      admissions: boolean
+      timetable: boolean
+      website: boolean
+    }
+  }
   accessToken: string
   refreshToken: string
+}
+
+const BASELINE_MODULES = {
+  results: false,
+  fees: false,
+  announcements: false,
+  admissions: false,
+  timetable: false,
+  website: true,
 }
 
 function auth(token: string) {
@@ -43,16 +64,18 @@ async function createAdmin(
 }
 
 describe('Phase 8 — platform super-admin', () => {
-  it('guards platform endpoints and manages module defaults applied to new schools', async () => {
+  it('guards platform endpoints, starts schools on the website-only baseline and manages complimentary module access with audits', async () => {
     const platform = await createPlatformAdmin()
     const admin = await createAdmin()
+    const schoolId = admin.activeSchool.id
+    const base = `/api/schools/${schoolId}`
 
     // Role guard
     expect((await request(app).get('/api/platform/schools')).status).toBe(401)
     for (const path of [
       '/api/platform/schools',
-      `/api/platform/schools/${admin.activeSchool.id}`,
-      '/api/platform/module-defaults',
+      `/api/platform/schools/${schoolId}`,
+      `/api/platform/schools/${schoolId}/modules/grant`,
       '/api/platform/audit-logs',
       '/api/platform/billing/invoices',
     ]) {
@@ -60,85 +83,170 @@ describe('Phase 8 — platform super-admin', () => {
       expect(res.status).toBe(403)
       expect(res.body.error.code).toBe('FORBIDDEN')
     }
-
-    const defaultsRes = await request(app)
+    const removedDefaults = await request(app)
       .get('/api/platform/module-defaults')
       .set(auth(platform.token))
-    expect(defaultsRes.status).toBe(200)
-    expect(defaultsRes.body.defaults).toEqual({
-      results: true,
-      fees: true,
-      announcements: true,
-      admissions: true,
-      timetable: true,
-      website: true,
+    expect(removedDefaults.status).toBe(404)
+
+    // New signups start on website-only core with all paid modules inactive.
+    expect(admin.activeSchool.modules).toEqual(BASELINE_MODULES)
+    const stored = await testPrisma.school.findUniqueOrThrow({ where: { id: schoolId } })
+    expect(stored.modules).toEqual(BASELINE_MODULES)
+    const schoolRes = await request(app).get(base).set(auth(admin.accessToken))
+    expect(schoolRes.status).toBe(200)
+    expect(schoolRes.body.modules).toEqual(BASELINE_MODULES)
+    const initialOverview = await request(app)
+      .get(`${base}/modules`)
+      .set(auth(admin.accessToken))
+    expect(initialOverview.status).toBe(200)
+    expect(initialOverview.body.core).toMatchObject({ key: 'website', enabled: true })
+    expect(initialOverview.body.modules).toHaveLength(4)
+    expect(
+      initialOverview.body.modules.every(
+        (module: { enabled: boolean; status: string }) =>
+          module.enabled === false && module.status === 'INACTIVE',
+      ),
+    ).toBe(true)
+    expect(initialOverview.body.activation).toEqual({
+      available: false,
+      note: expect.any(String),
     })
 
-    const updated = await request(app)
-      .put('/api/platform/module-defaults')
+    // A school admin cannot turn modules on directly.
+    const selfEnable = await request(app)
+      .patch(base)
+      .set(auth(admin.accessToken))
+      .send({ modules: { results: true } })
+    expect(selfEnable.status).toBe(400)
+    expect(selfEnable.body.error.code).toBe('VALIDATION_ERROR')
+
+    const endsAt = new Date(Date.now() + 30 * DAY_MS).toISOString()
+    const granted = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/grant`)
       .set(auth(platform.token))
-      .send({ modules: { admissions: false, timetable: false } })
-    expect(updated.status).toBe(200)
-    expect(updated.body.defaults).toEqual({
+      .send({ moduleKey: 'results', endsAt, reason: 'Pilot' })
+    expect(granted.status).toBe(200)
+    expect(granted.body.core).toMatchObject({ key: 'website', enabled: true })
+    expect(granted.body.modules.find((module: { key: string }) => module.key === 'results')).toMatchObject({
+      key: 'results',
+      enabled: true,
+      status: 'ACTIVE',
+      source: 'COMP',
+      startsAt: expect.any(String),
+      endsAt,
+      revokedAt: null,
+      note: 'Pilot',
+    })
+    expect(granted.body.modules.find((module: { key: string }) => module.key === 'fees')).toMatchObject({
+      enabled: false,
+      status: 'INACTIVE',
+    })
+
+    const schoolAfterGrant = await request(app).get(base).set(auth(admin.accessToken))
+    expect(schoolAfterGrant.body.modules).toMatchObject({
       results: true,
-      fees: true,
-      announcements: true,
-      admissions: false,
-      timetable: false,
+      fees: false,
       website: true,
     })
-    const directPayload = await request(app)
-      .put('/api/platform/module-defaults')
-      .set(auth(platform.token))
-      .send({ results: false })
-    expect(directPayload.status).toBe(200)
-    expect(directPayload.body.defaults.results).toBe(false)
-    expect(directPayload.body.defaults.admissions).toBe(false)
+    const meAfterGrant = await request(app).get('/api/auth/me').set(auth(admin.accessToken))
+    expect(meAfterGrant.body.activeSchool.modules.results).toBe(true)
+    const modulesAfterGrant = await request(app)
+      .get(`${base}/modules`)
+      .set(auth(admin.accessToken))
+    expect(
+      modulesAfterGrant.body.modules.find((module: { key: string }) => module.key === 'results'),
+    ).toMatchObject({ enabled: true, status: 'ACTIVE', source: 'COMP' })
 
-    const audit = await testPrisma.auditLog.findMany({
-      where: { action: 'platform.module_defaults_updated' },
-      orderBy: { createdAt: 'asc' },
+    expect(
+      (await request(app).get(`${base}/results/grading`).set(auth(admin.accessToken))).status,
+    ).toBe(200)
+    const feesDisabled = await request(app).get(`${base}/fees/items`).set(auth(admin.accessToken))
+    expect(feesDisabled.status).toBe(403)
+    expect(feesDisabled.body.error.code).toBe('MODULE_DISABLED')
+
+    const grantAudit = await testPrisma.auditLog.findFirst({
+      where: { schoolId, action: 'platform.module_granted' },
     })
-    expect(audit).toHaveLength(2)
-    expect(audit[0]).toMatchObject({
+    expect(grantAudit).toMatchObject({
       actorUserId: platform.id,
-      schoolId: null,
-      targetType: 'PlatformSetting',
+      targetType: 'SchoolModule',
+      metadata: {
+        moduleKey: 'results',
+        source: 'COMP',
+        endsAt,
+        reason: 'Pilot',
+      },
     })
 
-    // New signup schools inherit the current module defaults.
-    const newAdmin = await createAdmin('new@example.com', 'Defaults Academy')
-    const stored = await testPrisma.school.findUniqueOrThrow({
-      where: { id: newAdmin.activeSchool.id },
-    })
-    expect(stored.modules).toMatchObject({
-      admissions: false,
-      timetable: false,
-      results: false,
-      fees: true,
-    })
-    const schoolRes = await request(app)
-      .get(`/api/schools/${newAdmin.activeSchool.id}`)
-      .set(auth(newAdmin.accessToken))
-    expect(schoolRes.body.modules).toMatchObject({
-      admissions: false,
-      timetable: false,
-      results: false,
-    })
-
-    const manual = await request(app)
-      .post('/api/platform/schools')
+    const revoked = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/results/revoke`)
       .set(auth(platform.token))
-      .send({
-        name: 'Manual Defaults School',
-        adminName: 'Manual Admin',
-        adminEmail: 'manual@example.com',
-      })
-    expect(manual.status).toBe(201)
-    const manualSchool = await testPrisma.school.findUniqueOrThrow({
-      where: { id: manual.body.school.id },
+      .send({ reason: 'Done' })
+    expect(revoked.status).toBe(200)
+    expect(revoked.body.modules.find((module: { key: string }) => module.key === 'results')).toMatchObject({
+      enabled: false,
+      status: 'INACTIVE',
+      source: 'COMP',
+      revokedAt: expect.any(String),
     })
-    expect(manualSchool.modules).toMatchObject({ admissions: false, timetable: false, results: false })
+    const disabledAfterRevoke = await request(app)
+      .get(`${base}/results/grading`)
+      .set(auth(admin.accessToken))
+    expect(disabledAfterRevoke.status).toBe(403)
+    expect(disabledAfterRevoke.body.error.code).toBe('MODULE_DISABLED')
+    const revokeAudit = await testPrisma.auditLog.findFirst({
+      where: { schoolId, action: 'platform.module_revoked' },
+    })
+    expect(revokeAudit).toMatchObject({
+      actorUserId: platform.id,
+      targetType: 'SchoolModule',
+      metadata: { moduleKey: 'results', source: 'COMP', reason: 'Done' },
+    })
+
+    const revokeInactive = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/results/revoke`)
+      .set(auth(platform.token))
+      .send({})
+    expect(revokeInactive.status).toBe(409)
+    expect(revokeInactive.body.error.code).toBe('MODULE_NOT_ACTIVE')
+
+    const pastGrant = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/grant`)
+      .set(auth(platform.token))
+      .send({ moduleKey: 'fees', endsAt: new Date(Date.now() - DAY_MS).toISOString() })
+    expect(pastGrant.status).toBe(400)
+    expect(pastGrant.body.error.code).toBe('VALIDATION_ERROR')
+
+    // Expired entitlements stop resolving and show EXPIRED in the overview.
+    const feeGrant = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/grant`)
+      .set(auth(platform.token))
+      .send({ moduleKey: 'fees', endsAt: new Date(Date.now() + 10 * DAY_MS).toISOString() })
+    expect(feeGrant.status).toBe(200)
+    await testPrisma.schoolModule.update({
+      where: { schoolId_moduleKey: { schoolId, moduleKey: 'FEES' } },
+      data: { endsAt: new Date(Date.now() - DAY_MS) },
+    })
+    const expiredOverview = await request(app)
+      .get(`${base}/modules`)
+      .set(auth(admin.accessToken))
+    expect(expiredOverview.body.modules.find((module: { key: string }) => module.key === 'fees')).toMatchObject({
+      enabled: false,
+      status: 'EXPIRED',
+    })
+    const schoolAfterExpiry = await request(app).get(base).set(auth(admin.accessToken))
+    expect(schoolAfterExpiry.body.modules.fees).toBe(false)
+
+    const detail = await request(app)
+      .get(`/api/platform/schools/${schoolId}`)
+      .set(auth(platform.token))
+    expect(detail.status).toBe(200)
+    expect(detail.body.school.moduleAccess.modules).toHaveLength(4)
+    expect(
+      detail.body.school.moduleAccess.modules.find(
+        (module: { key: string }) => module.key === 'fees',
+      ),
+    ).toMatchObject({ enabled: false, status: 'EXPIRED' })
   })
 
   it('creates schools manually with generated or explicit credentials, free workspace and audit', async () => {
@@ -166,6 +274,11 @@ describe('Phase 8 — platform super-admin', () => {
     expect(generated.body.initialPassword.length).toBeGreaterThanOrEqual(8)
 
     const generatedSchoolId = generated.body.school.id as string
+    const generatedStored = await testPrisma.school.findUniqueOrThrow({
+      where: { id: generatedSchoolId },
+    })
+    expect(generatedStored.modules).toEqual(BASELINE_MODULES)
+    expect(await testPrisma.schoolModule.count({ where: { schoolId: generatedSchoolId } })).toBe(0)
     const subscription = await testPrisma.subscription.findUniqueOrThrow({
       where: { schoolId: generatedSchoolId },
       include: { plan: true },
@@ -352,7 +465,12 @@ describe('Phase 8 — platform super-admin', () => {
       slug: alpha.activeSchool.slug,
       status: 'ACTIVE',
     })
-    expect(detail.body.school.modules).toMatchObject({ results: true, fees: true })
+    expect(detail.body.school.modules).toEqual(BASELINE_MODULES)
+    expect(detail.body.school.moduleAccess).toMatchObject({
+      core: { key: 'website', enabled: true },
+      activation: { available: false, note: expect.any(String) },
+    })
+    expect(detail.body.school.moduleAccess.modules).toHaveLength(4)
     expect(detail.body.subscription.status).toBe('ACTIVE')
     expect(detail.body.plan.code).toBe('free')
     expect(detail.body.pendingPlan).toBeNull()
@@ -384,32 +502,9 @@ describe('Phase 8 — platform super-admin', () => {
     expect(badPage.body.error.code).toBe('VALIDATION_ERROR')
   })
 
-  it('suspends and activates schools with audits, module updates and access blocking', async () => {
+  it('suspends and activates schools with audits and access blocking', async () => {
     const platform = await createPlatformAdmin()
     const admin = await createAdmin('admin@example.com', 'Suspend Test School')
-
-    const modulesUpdate = await request(app)
-      .patch(`/api/platform/schools/${admin.activeSchool.id}/modules`)
-      .set(auth(platform.token))
-      .send({ modules: { fees: false, admissions: false } })
-    expect(modulesUpdate.status).toBe(200)
-    expect(modulesUpdate.body.modules).toEqual({
-      results: true,
-      fees: false,
-      announcements: true,
-      admissions: false,
-      timetable: true,
-      website: true,
-    })
-    const schoolAfterModules = await request(app)
-      .get(`/api/schools/${admin.activeSchool.id}`)
-      .set(auth(admin.accessToken))
-    expect(schoolAfterModules.body.modules).toMatchObject({ fees: false, admissions: false })
-    expect(
-      await testPrisma.auditLog.count({
-        where: { schoolId: admin.activeSchool.id, action: 'platform.school_modules_updated' },
-      }),
-    ).toBe(1)
 
     const missingReason = await request(app)
       .post(`/api/platform/schools/${admin.activeSchool.id}/suspend`)

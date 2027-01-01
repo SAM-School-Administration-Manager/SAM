@@ -1,16 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider } from '../lib/AuthProvider'
 import { clearTokens } from '../lib/tokenStore'
+import { ACTIVE_MODULES } from '../test/fixtures'
 import type {
   AdmissionApplication,
   PublicSchoolResponse,
-  TimetablePeriod,
-  TimetableSlot,
-  TimetableView,
 } from '../lib/types'
 import { AppRoutes } from './AppRoutes'
 
@@ -112,6 +110,7 @@ const adminSchool = {
   name: 'Bright Stars Academy',
   slug: 'bright-stars-academy',
   role: 'SCHOOL_ADMIN',
+  modules: ACTIVE_MODULES,
 }
 const staffSchool = { ...adminSchool, role: 'STAFF' }
 const studentSchool = { ...adminSchool, role: 'STUDENT' }
@@ -175,14 +174,7 @@ const publicSchool: PublicSchoolResponse = {
       address: '12 School Road, Lagos',
       motto: 'Excellence in every learner',
     },
-    modules: {
-      results: true,
-      fees: true,
-      announcements: true,
-      admissions: true,
-      timetable: true,
-      website: true,
-    },
+    modules: ACTIVE_MODULES,
   },
   navigation: [
     { id: 'page-home', slug: 'home', title: 'Home', isHome: true },
@@ -194,19 +186,6 @@ const publicSchool: PublicSchoolResponse = {
 const classes = [
   { id: 'class-1', level: 'JSS 1', arm: 'A', label: 'JSS 1 A' },
   { id: 'class-2', level: 'JSS 1', arm: 'B', label: 'JSS 1 B' },
-]
-
-const periods: TimetablePeriod[] = [
-  { id: 'p1', label: 'Period 1', startTime: '08:00', endTime: '08:45', order: 0 },
-  { id: 'p2', label: 'Period 2', startTime: '08:45', endTime: '09:30', order: 1 },
-]
-
-const days = [
-  { value: 1, name: 'Monday' },
-  { value: 2, name: 'Tuesday' },
-  { value: 3, name: 'Wednesday' },
-  { value: 4, name: 'Thursday' },
-  { value: 5, name: 'Friday' },
 ]
 
 function makeApplication(overrides: Partial<AdmissionApplication> = {}): AdmissionApplication {
@@ -233,21 +212,6 @@ function makeApplication(overrides: Partial<AdmissionApplication> = {}): Admissi
     convertedStudent: null,
     createdAt: '2026-12-20T09:00:00.000Z',
     updatedAt: '2026-12-20T09:00:00.000Z',
-    ...overrides,
-  }
-}
-
-function makeSlot(overrides: Partial<TimetableSlot> = {}): TimetableSlot {
-  return {
-    id: 'slot-1',
-    classArmId: 'class-1',
-    dayOfWeek: 1,
-    periodId: 'p1',
-    subjectId: 'subj-1',
-    staffId: 'staff-user-1',
-    period: periods[0]!,
-    subject: { id: 'subj-1', name: 'Mathematics', code: 'MTH' },
-    staff: { id: 'staff-user-1', name: 'Mr Bello' },
     ...overrides,
   }
 }
@@ -444,197 +408,92 @@ describe('phase 6 — admissions and timetable', () => {
     expect(accept?.method).toBe('POST')
   })
 
-  it('edits period structure and class timetable slots with conflict warnings', async () => {
+  it('redirects the hidden admin timetable route without calling timetable APIs', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
-    let currentPeriods = periods.map((period) => ({ ...period }))
-    let savedSlots: TimetableSlot[] = []
-    const requests = installFetch((request) => {
+    const requestedPaths: string[] = []
+    installFetch((request) => {
       const auth = authRequests(mePayload(adminUser, adminSchool))(request)
       if (auth) return auth
-      const { method, path, body } = request
-      if (path === '/api/schools/school-1/academic/classes') {
-        return jsonResponse({ classes })
-      }
-      if (path === '/api/schools/school-1/academic/subjects') {
+      const path = request.path
+      requestedPaths.push(path)
+      if (path === '/api/schools/school-1') {
         return jsonResponse({
-          subjects: [{ id: 'subj-1', schoolId: 'school-1', name: 'Mathematics', code: 'MTH' }],
+          id: 'school-1',
+          name: 'Bright Stars Academy',
+          slug: 'bright-stars-academy',
+          status: 'ACTIVE',
+          settings: {},
+          modules: adminSchool.modules,
+          createdAt: '2026-12-18T00:00:00.000Z',
+          updatedAt: '2026-12-18T00:00:00.000Z',
         })
       }
-      if (path === '/api/schools/school-1/staff') {
-        return jsonResponse({
-          staff: [
-            {
-              id: 'staff-profile-1',
-              userId: 'staff-user-1',
-              name: 'Mr Bello',
-              email: 'bello@example.com',
-              phone: null,
-              status: 'ACTIVE',
-              membershipStatus: 'ACTIVE',
-              joinedAt: '2026-12-20T00:00:00.000Z',
-              assignmentCount: 1,
-            },
-          ],
-        })
+      if (path === '/api/schools/school-1/billing') {
+        return jsonResponse({ plan: null, subscription: null, usage: { activeStudents: 0 } })
       }
-      if (path === '/api/schools/school-1/timetable/periods' && method === 'GET') {
-        return jsonResponse({ days, periods: currentPeriods })
+      if (path.endsWith('/notifications/unread-count')) {
+        return jsonResponse({ unreadCount: 0 })
       }
-      if (path === '/api/schools/school-1/timetable/periods' && method === 'PUT') {
-        const payload = body as {
-          periods: Array<{ label: string; startTime: string; endTime: string; order: number }>
-        }
-        currentPeriods = payload.periods.map((period, index) => ({
-          id: `p${index + 1}`,
-          ...period,
-        }))
-        return jsonResponse({ days, periods: currentPeriods })
-      }
-      if (path === '/api/schools/school-1/timetable/classes/class-1' && method === 'GET') {
-        return jsonResponse({
-          days,
-          periods: currentPeriods,
-          classArm: classes[0],
-          slots: savedSlots,
-          conflicts: [],
-        })
-      }
-      if (path === '/api/schools/school-1/timetable/classes/class-1/slots' && method === 'PUT') {
-        const payload = body as {
-          slots: Array<{
-            dayOfWeek: number
-            periodId: string
-            subjectId: string
-            staffId: string | null
-          }>
-        }
-        savedSlots = payload.slots.map((slot, index) =>
-          makeSlot({
-            id: `slot-${index + 1}`,
-            dayOfWeek: slot.dayOfWeek,
-            periodId: slot.periodId,
-            subjectId: slot.subjectId,
-            staffId: slot.staffId,
-            period: currentPeriods.find((period) => period.id === slot.periodId)!,
-          }),
-        )
-        return jsonResponse({
-          slots: savedSlots,
-          conflicts: [
-            {
-              dayOfWeek: 1,
-              periodId: 'p1',
-              staffId: 'staff-user-1',
-              staffName: 'Mr Bello',
-              classArmIds: ['class-1', 'class-2'],
-            },
-          ],
-        })
-      }
-      throw new Error(`Unexpected request: ${method} ${path}`)
+      if (path.endsWith('/academic/sessions')) return jsonResponse({ sessions: [] })
+      if (path.endsWith('/academic/classes')) return jsonResponse({ classes: [] })
+      if (path.endsWith('/academic/subjects')) return jsonResponse({ subjects: [] })
+      if (path.endsWith('/staff')) return jsonResponse({ staff: [] })
+      if (path.endsWith('/site/pages')) return jsonResponse({ pages: [] })
+      throw new Error(`Unexpected request: ${request.method} ${path}`)
     })
 
-    const browser = userEvent.setup()
     renderAt('/admin/timetable')
 
-    expect(await screen.findByRole('heading', { name: 'Timetable' })).toBeInTheDocument()
-    expect(await screen.findByText('Period structure')).toBeInTheDocument()
-    expect(await screen.findByLabelText('Period 1 label')).toHaveValue('Period 1')
-
-    await browser.click(screen.getByRole('button', { name: 'Add period' }))
-    await browser.clear(screen.getByLabelText('Period 3 label'))
-    await browser.type(screen.getByLabelText('Period 3 label'), 'Break')
-    fireEvent.change(screen.getByLabelText('Period 3 start time'), { target: { value: '10:00' } })
-    fireEvent.change(screen.getByLabelText('Period 3 end time'), { target: { value: '10:30' } })
-    await browser.click(screen.getByRole('button', { name: 'Save period structure' }))
-
-    expect(await screen.findByText('Period structure saved.')).toBeInTheDocument()
-    const periodsPut = requests.find(
-      (request) =>
-        request.method === 'PUT' && request.path.endsWith('/timetable/periods'),
-    )
-    expect(periodsPut?.body).toEqual({
-      periods: [
-        { id: 'p1', label: 'Period 1', startTime: '08:00', endTime: '08:45', order: 0 },
-        { id: 'p2', label: 'Period 2', startTime: '08:45', endTime: '09:30', order: 1 },
-        { label: 'Break', startTime: '10:00', endTime: '10:30', order: 2 },
-      ],
-    })
-
-    const subjectSelect = await screen.findByLabelText('Period 1 Monday subject')
-    await browser.selectOptions(subjectSelect, 'subj-1')
-    const teacherSelect = screen.getByLabelText('Period 1 Monday teacher')
-    await waitFor(() => {
-      expect(teacherSelect).not.toBeDisabled()
-    })
-    await browser.selectOptions(teacherSelect, 'staff-user-1')
-    await browser.click(screen.getByRole('button', { name: 'Save class timetable' }))
-
-    expect(await screen.findByText('Teacher double-booking warning')).toBeInTheDocument()
-    expect(
-      screen.getByText(/Mr Bello is scheduled on Monday during Period 1 in JSS 1 A, JSS 1 B\./),
-    ).toBeInTheDocument()
-    const slotsPut = requests.find(
-      (request) =>
-        request.method === 'PUT' && request.path.endsWith('/timetable/classes/class-1/slots'),
-    )
-    expect(slotsPut?.body).toEqual({
-      slots: [
-        { dayOfWeek: 1, periodId: 'p1', subjectId: 'subj-1', staffId: 'staff-user-1' },
-      ],
-    })
+    expect(await screen.findByRole('heading', { name: /welcome, ada/i })).toBeInTheDocument()
+    expect(requestedPaths.some((path) => path.includes('/timetable'))).toBe(false)
+    const nav = screen.getByRole('navigation', { name: 'Admin navigation' })
+    expect(screen.queryByRole('link', { name: 'Timetable' })).not.toBeInTheDocument()
+    expect(nav).toBeInTheDocument()
   })
 
-  it('shows a staff member their own teaching schedule', async () => {
+  it('redirects the hidden staff timetable route and keeps timetable out of staff navigation', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
-    const view: TimetableView = {
-      days,
-      periods,
-      slots: [makeSlot({ classArm: { ...classes[0]!, label: 'JSS 1 A' } })],
-    }
+    const requestedPaths: string[] = []
     installFetch((request) => {
       const auth = authRequests(mePayload(staffUser, staffSchool))(request)
       if (auth) return auth
-      if (request.path === '/api/schools/school-1/timetable/my') {
-        return jsonResponse(view)
+      const path = request.path
+      requestedPaths.push(path)
+      if (path.endsWith('/notifications/unread-count')) {
+        return jsonResponse({ unreadCount: 0 })
       }
-      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
+      throw new Error(`Unexpected request: ${request.method} ${path}`)
     })
 
     renderAt('/staff/timetable')
 
-    expect(await screen.findByRole('heading', { name: 'My timetable' })).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Monday' })).toBeInTheDocument()
-    expect(screen.getAllByText('Mathematics').length).toBeGreaterThan(0)
-    expect(screen.getByText('JSS 1 A')).toBeInTheDocument()
-    expect(screen.getByText('Period 1 · 08:00–08:45')).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: /welcome, mr/i }),
+    ).toBeInTheDocument()
+    expect(requestedPaths.some((path) => path.includes('/timetable'))).toBe(false)
+    const nav = screen.getByRole('navigation', { name: 'Staff navigation' })
+    expect(within(nav).queryByRole('link', { name: 'Timetable' })).not.toBeInTheDocument()
   })
 
-  it('shows a student their class timetable grid', async () => {
+  it('redirects the hidden student timetable route and keeps timetable out of student navigation', async () => {
     window.localStorage.setItem('sam.refreshToken', 'refresh-1')
-    const view: TimetableView = {
-      days,
-      periods,
-      classArm: { ...classes[0]!, label: 'JSS 1 A' },
-      slots: [makeSlot()],
-    }
+    const requestedPaths: string[] = []
     installFetch((request) => {
       const auth = authRequests(mePayload(studentUser, studentSchool))(request)
       if (auth) return auth
-      if (request.path === '/api/schools/school-1/timetable/my') {
-        return jsonResponse(view)
+      const path = request.path
+      requestedPaths.push(path)
+      if (path.endsWith('/notifications/unread-count')) {
+        return jsonResponse({ unreadCount: 0 })
       }
-      throw new Error(`Unexpected request: ${request.method} ${request.path}`)
+      throw new Error(`Unexpected request: ${request.method} ${path}`)
     })
 
     renderAt('/student/timetable')
 
-    expect(await screen.findByRole('heading', { name: 'Timetable' })).toBeInTheDocument()
-    expect(
-      await screen.findByText('Weekly lesson schedule for JSS 1 A.'),
-    ).toBeInTheDocument()
-    expect(await screen.findByRole('columnheader', { name: 'Monday' })).toBeInTheDocument()
-    expect(screen.getByText('Mathematics')).toBeInTheDocument()
-    expect(screen.getByText('Mr Bello')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /welcome, chidi/i })).toBeInTheDocument()
+    expect(requestedPaths.some((path) => path.includes('/timetable'))).toBe(false)
+    const nav = screen.getByRole('navigation', { name: 'Student navigation' })
+    expect(within(nav).queryByRole('link', { name: 'Timetable' })).not.toBeInTheDocument()
   })
 })

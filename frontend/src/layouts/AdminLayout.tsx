@@ -24,19 +24,21 @@ import { useAuth } from '../lib/useAuth'
 type ModuleLink = {
   label: string
   icon: (props: { className?: string }) => React.JSX.Element
-  phase: string
-  to?: string
+  to: string
+  module?: 'admissions' | 'fees' | 'results' | 'announcements'
 }
 
-const MODULE_LINKS: ModuleLink[] = [
-  { label: 'Admissions', icon: IconAdmissions, phase: 'Phase 6', to: '/admin/admissions' },
-  { label: 'Students', icon: IconUsers, phase: 'Phase 1', to: '/admin/students' },
-  { label: 'Staff', icon: IconStaff, phase: 'Phase 1', to: '/admin/staff' },
-  { label: 'Timetable', icon: IconCalendar, phase: 'Phase 6', to: '/admin/timetable' },
-  { label: 'Fees', icon: IconFees, phase: 'Phase 4', to: '/admin/fees' },
-  { label: 'Results', icon: IconResults, phase: 'Phase 3', to: '/admin/results' },
-  { label: 'Notices', icon: IconNotices, phase: 'Phase 2', to: '/admin/announcements' },
-  { label: 'School site', icon: IconSite, phase: 'Phase 5', to: '/admin/website' },
+const CORE_LINKS: ModuleLink[] = [
+  { label: 'Students', icon: IconUsers, to: '/admin/students' },
+  { label: 'Staff', icon: IconStaff, to: '/admin/staff' },
+  { label: 'School site', icon: IconSite, to: '/admin/website' },
+]
+
+const PAID_MODULE_LINKS: ModuleLink[] = [
+  { label: 'Admissions', icon: IconAdmissions, to: '/admin/admissions', module: 'admissions' },
+  { label: 'Fees', icon: IconFees, to: '/admin/fees', module: 'fees' },
+  { label: 'Results', icon: IconResults, to: '/admin/results', module: 'results' },
+  { label: 'Notices', icon: IconNotices, to: '/admin/announcements', module: 'announcements' },
 ]
 
 const SETUP_LINKS: Array<{
@@ -45,6 +47,7 @@ const SETUP_LINKS: Array<{
   icon: (props: { className?: string }) => React.JSX.Element
 }> = [
   { label: 'School settings', to: '/admin/settings', icon: IconSettings },
+  { label: 'Modules', to: '/admin/modules', icon: IconShield },
   { label: 'Academic setup', to: '/admin/academics', icon: IconCalendar },
   { label: 'Billing', to: '/admin/billing', icon: IconShield },
   { label: 'Channels', to: '/admin/channels', icon: IconMail },
@@ -53,6 +56,7 @@ const SETUP_LINKS: Array<{
 function pageLabelFor(pathname: string): string {
   if (pathname.startsWith('/admin/billing')) return 'Billing'
   if (pathname.startsWith('/admin/channels')) return 'Channels'
+  if (pathname.startsWith('/admin/modules')) return 'Modules'
   if (pathname.startsWith('/admin/settings')) return 'School settings'
   if (pathname.startsWith('/admin/academics')) return 'Academic setup'
   if (pathname.startsWith('/admin/students')) return 'Students'
@@ -144,44 +148,49 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
         })}
 
         <p className="px-sm pb-xs pt-lg font-label text-label-sm uppercase text-on-surface-variant">
-          Modules
+          School
         </p>
-        {MODULE_LINKS.map((item) => {
+        {CORE_LINKS.map((item) => {
           const Icon = item.icon
-          if (item.to) {
-            return (
-              <NavLink
-                key={item.label}
-                to={item.to}
-                onClick={onNavigate}
-                className={({ isActive }) =>
-                  `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-                    isActive
-                      ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
-                      : 'text-on-surface hover:bg-surface-container-low'
-                  }`
-                }
-              >
-                <Icon className="h-[18px] w-[18px]" />
-                {item.label}
-              </NavLink>
-            )
-          }
           return (
-            <div
-              key={item.label}
-              aria-disabled="true"
-              title={`${item.label} — arrives in ${item.phase}`}
-              className="flex cursor-not-allowed items-center justify-between gap-sm rounded-xl px-md py-sm font-label text-label-md text-on-surface-variant/75"
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isActive
+                    ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+                    : 'text-on-surface hover:bg-surface-container-low'
+                }`
+              }
             >
-              <span className="flex items-center gap-sm">
-                <Icon className="h-[18px] w-[18px]" />
-                {item.label}
-              </span>
-              <span className="rounded-full bg-surface-container px-sm py-[2px] font-mono text-[11px] text-on-surface-variant">
-                {item.phase}
-              </span>
-            </div>
+              <Icon className="h-[18px] w-[18px]" />
+              {item.label}
+            </NavLink>
+          )
+        })}
+
+        {PAID_MODULE_LINKS.filter(
+          (item) => item.module && activeSchool.modules?.[item.module],
+        ).map((item) => {
+          const Icon = item.icon
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `flex items-center gap-sm rounded-xl px-md py-sm font-label text-label-md transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                  isActive
+                    ? 'bg-primary text-on-primary shadow-md shadow-primary/15'
+                    : 'text-on-surface hover:bg-surface-container-low'
+                }`
+              }
+            >
+              <Icon className="h-[18px] w-[18px]" />
+              {item.label}
+            </NavLink>
           )
         })}
       </nav>

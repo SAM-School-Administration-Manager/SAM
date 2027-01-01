@@ -1,7 +1,7 @@
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules } from '../../lib/schoolModules.js'
+import { getEffectiveModules } from '../../lib/schoolModules.js'
 import { serializePlan } from '../billing/billing.plans.js'
 import { serializeInvoice, serializeSubscription } from '../billing/billing.service.js'
 
@@ -14,7 +14,6 @@ export async function exportSchoolData(schoolId: string, actorUserId: string) {
       slug: true,
       status: true,
       settings: true,
-      modules: true,
       createdAt: true,
       updatedAt: true,
     },
@@ -166,7 +165,7 @@ export async function exportSchoolData(schoolId: string, actorUserId: string) {
       slug: school.slug,
       status: school.status,
       settings: school.settings,
-      modules: resolveModules(school.modules),
+      modules: await getEffectiveModules(schoolId),
       createdAt: school.createdAt,
       updatedAt: school.updatedAt,
     },

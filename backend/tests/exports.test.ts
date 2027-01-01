@@ -2,7 +2,7 @@ import ExcelJS from 'exceljs'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import app from '../src/app.js'
-import { testPrisma } from './db.js'
+import { grantTestModules, testPrisma } from './db.js'
 
 const PASSWORD = 'password123'
 
@@ -37,7 +37,9 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     schoolName,
   })
   expect(res.status).toBe(201)
-  return res.body as AdminSession
+  const admin = res.body as AdminSession
+  await grantTestModules(admin.activeSchool.id, ['results', 'fees'])
+  return admin
 }
 
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {

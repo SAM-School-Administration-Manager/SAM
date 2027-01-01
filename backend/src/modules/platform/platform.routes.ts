@@ -1,16 +1,17 @@
 import { Router } from 'express'
 import { requireAuth, requirePlatformAdmin } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
-import { getModuleDefaults, updateModuleDefaults } from '../../lib/moduleDefaults.js'
+import { AppError } from '../../lib/errors.js'
+import { grantSchoolModule, revokeSchoolModule } from '../../lib/schoolModules.js'
 import * as platformService from './platform.service.js'
 import {
   activateSchoolSchema,
   createPlatformSchoolSchema,
   listPlatformAuditLogsQuerySchema,
   listPlatformSchoolsQuerySchema,
-  putModuleDefaultsSchema,
+  grantSchoolModuleSchema,
+  revokeSchoolModuleSchema,
   suspendSchoolSchema,
-  updateSchoolModulesSchema,
   type ListPlatformAuditLogsQuery,
   type ListPlatformSchoolsQuery,
 } from './platform.schemas.js'
@@ -70,30 +71,36 @@ platformAdminRouter.post(
   },
 )
 
-platformAdminRouter.patch(
-  '/schools/:schoolId/modules',
-  validateBody(updateSchoolModulesSchema),
+platformAdminRouter.post(
+  '/schools/:schoolId/modules/grant',
+  validateBody(grantSchoolModuleSchema),
   async (req, res) => {
-    const result = await platformService.updatePlatformSchoolModules(
+    const overview = await grantSchoolModule(
       String(req.params.schoolId),
       req.authUser!.id,
-      req.body.modules,
+      req.body,
     )
-    res.status(200).json(result)
+    res.status(200).json(overview)
   },
 )
 
-platformAdminRouter.get('/module-defaults', async (_req, res) => {
-  const defaults = await getModuleDefaults()
-  res.status(200).json({ defaults })
-})
-
-platformAdminRouter.put(
-  '/module-defaults',
-  validateBody(putModuleDefaultsSchema),
+platformAdminRouter.post(
+  '/schools/:schoolId/modules/:moduleKey/revoke',
+  validateBody(revokeSchoolModuleSchema),
   async (req, res) => {
-    const defaults = await updateModuleDefaults(req.authUser!.id, req.body.modules)
-    res.status(200).json({ defaults })
+    const moduleKey = String(req.params.moduleKey)
+    if (!['results', 'fees', 'announcements', 'admissions'].includes(moduleKey)) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed', [
+        { path: 'moduleKey', message: 'Unknown module' },
+      ])
+    }
+    const overview = await revokeSchoolModule(
+      String(req.params.schoolId),
+      req.authUser!.id,
+      moduleKey as 'results' | 'fees' | 'announcements' | 'admissions',
+      req.body,
+    )
+    res.status(200).json(overview)
   },
 )
 

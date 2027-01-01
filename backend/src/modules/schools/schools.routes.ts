@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { getSchoolModulesOverview } from '../../lib/schoolModules.js'
 import { requireAuth, requireMembership, requireRole } from '../../middleware/auth.js'
 import { validateBody, validateQuery } from '../../middleware/validate.js'
 import {
@@ -30,6 +31,17 @@ schoolsRouter.get(
     res.setHeader('Content-Type', 'application/json')
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`)
     res.status(200).send(JSON.stringify(payload, null, 2))
+  },
+)
+
+schoolsRouter.get(
+  '/:schoolId/modules',
+  requireAuth,
+  requireMembership(),
+  requireRole('SCHOOL_ADMIN'),
+  async (req, res) => {
+    const overview = await getSchoolModulesOverview(req.membership!.schoolId)
+    res.status(200).json(overview)
   },
 )
 

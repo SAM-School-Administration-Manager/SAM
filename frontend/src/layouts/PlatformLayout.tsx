@@ -62,9 +62,6 @@ export function PlatformLayout() {
             <NavLink to="/platform/audit-logs" className={navLinkClass}>
               Audit log
             </NavLink>
-            <NavLink to="/platform/module-defaults" className={navLinkClass}>
-              Module defaults
-            </NavLink>
           </nav>
 
           <div className="flex items-center gap-sm">

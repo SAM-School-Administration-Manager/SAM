@@ -13,6 +13,7 @@ import { BillingPage } from '../pages/admin/BillingPage'
 import { FeesPage } from '../pages/admin/FeesPage'
 import { AdminResultsPage } from '../pages/admin/ResultsPage'
 import { AdminChannelsPage } from '../pages/admin/ChannelsPage'
+import { ModulesPage } from '../pages/admin/ModulesPage'
 import { SettingsPage } from '../pages/admin/SettingsPage'
 import { StaffPage } from '../pages/admin/StaffPage'
 import { StudentsPage } from '../pages/admin/StudentsPage'
@@ -29,7 +30,6 @@ import { NotFoundPage } from '../pages/NotFoundPage'
 import { OnboardingPage } from '../pages/onboarding/OnboardingPage'
 import { PlatformAuditLogsPage } from '../pages/platform/PlatformAuditLogsPage'
 import { PlatformBillingPage } from '../pages/platform/PlatformBillingPage'
-import { PlatformModuleDefaultsPage } from '../pages/platform/PlatformModuleDefaultsPage'
 import { PlatformSchoolDetailPage } from '../pages/platform/PlatformSchoolDetailPage'
 import { PlatformSchoolsPage } from '../pages/platform/PlatformSchoolsPage'
 import { PublicSitePage } from '../pages/public/PublicSitePage'
@@ -52,6 +52,7 @@ import { currentSchoolSlug } from '../lib/slug'
 import {
   RedirectIfAuthenticated,
   RequireAuth,
+  RequireModule,
   RequireOnboardingComplete,
   RequirePlatformAdmin,
   RequireRole,
@@ -114,16 +115,59 @@ export function AppRoutes() {
       >
         <Route index element={<DashboardPage />} />
         <Route path="settings" element={<SettingsPage />} />
+        <Route path="modules" element={<ModulesPage />} />
         <Route path="channels" element={<AdminChannelsPage />} />
         <Route path="academics" element={<AcademicsPage />} />
         <Route path="students" element={<StudentsPage />} />
         <Route path="staff" element={<StaffPage />} />
-        <Route path="fees" element={<FeesPage />} />
-        <Route path="announcements" element={<AdminAnnouncementsPage />} />
-        <Route path="results" element={<AdminResultsPage />} />
-        <Route path="admissions" element={<AdmissionsPage />} />
-        <Route path="timetable" element={<AdminTimetablePage />} />
-        <Route path="website" element={<WebsitePage />} />
+        <Route
+          path="fees"
+          element={
+            <RequireModule module="fees">
+              <FeesPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="announcements"
+          element={
+            <RequireModule module="announcements">
+              <AdminAnnouncementsPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="results"
+          element={
+            <RequireModule module="results">
+              <AdminResultsPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="admissions"
+          element={
+            <RequireModule module="admissions">
+              <AdmissionsPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="timetable"
+          element={
+            <RequireModule module="timetable">
+              <AdminTimetablePage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="website"
+          element={
+            <RequireModule module="website">
+              <WebsitePage />
+            </RequireModule>
+          }
+        />
         <Route path="billing" element={<BillingPage />} />
         <Route path="billing/callback" element={<BillingCallbackPage />} />
       </Route>
@@ -140,9 +184,30 @@ export function AppRoutes() {
         }
       >
         <Route index element={<StaffHomePage />} />
-        <Route path="scores" element={<StaffScoresPage />} />
-        <Route path="timetable" element={<StaffTimetablePage />} />
-        <Route path="announcements" element={<StaffAnnouncementsPage />} />
+        <Route
+          path="scores"
+          element={
+            <RequireModule module="results">
+              <StaffScoresPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="timetable"
+          element={
+            <RequireModule module="timetable">
+              <StaffTimetablePage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="announcements"
+          element={
+            <RequireModule module="announcements">
+              <StaffAnnouncementsPage />
+            </RequireModule>
+          }
+        />
         <Route path="channels" element={<StaffChannelsPage />} />
       </Route>
       <Route
@@ -158,11 +223,46 @@ export function AppRoutes() {
         }
       >
         <Route index element={<StudentHomePage />} />
-        <Route path="fees" element={<StudentFeesPage />} />
-        <Route path="fees/callback" element={<StudentFeesCallbackPage />} />
-        <Route path="results" element={<StudentResultsPage />} />
-        <Route path="timetable" element={<StudentTimetablePage />} />
-        <Route path="announcements" element={<StudentAnnouncementsPage />} />
+        <Route
+          path="fees"
+          element={
+            <RequireModule module="fees">
+              <StudentFeesPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="fees/callback"
+          element={
+            <RequireModule module="fees">
+              <StudentFeesCallbackPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="results"
+          element={
+            <RequireModule module="results">
+              <StudentResultsPage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="timetable"
+          element={
+            <RequireModule module="timetable">
+              <StudentTimetablePage />
+            </RequireModule>
+          }
+        />
+        <Route
+          path="announcements"
+          element={
+            <RequireModule module="announcements">
+              <StudentAnnouncementsPage />
+            </RequireModule>
+          }
+        />
         <Route path="channels" element={<StudentChannelsPage />} />
       </Route>
       <Route
@@ -200,7 +300,6 @@ export function AppRoutes() {
         <Route path="schools/:schoolId" element={<PlatformSchoolDetailPage />} />
         <Route path="billing" element={<PlatformBillingPage />} />
         <Route path="audit-logs" element={<PlatformAuditLogsPage />} />
-        <Route path="module-defaults" element={<PlatformModuleDefaultsPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

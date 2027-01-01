@@ -2,10 +2,9 @@ import crypto from 'node:crypto'
 import { Prisma, type Subscription } from '@prisma/client'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
-import { getModuleDefaults, cleanModuleUpdates } from '../../lib/moduleDefaults.js'
 import { hashPassword } from '../../lib/password.js'
 import { prisma } from '../../lib/prisma.js'
-import { resolveModules, type SchoolModules } from '../../lib/schoolModules.js'
+import { DEFAULT_MODULES, getEffectiveModules, getSchoolModulesOverview } from '../../lib/schoolModules.js'
 import { checkSlugAvailability, generateAvailableSlug } from '../../lib/slug.js'
 import { ensureDefaultPlans, isFreePlan, serializePlan } from '../billing/billing.plans.js'
 import {
@@ -180,7 +179,8 @@ export async function getPlatformSchool(schoolId: string) {
       slug: school.slug,
       status: school.status,
       settings: school.settings,
-      modules: resolveModules(school.modules),
+      modules: await getEffectiveModules(schoolId),
+      moduleAccess: await getSchoolModulesOverview(schoolId),
       createdAt: school.createdAt,
       updatedAt: school.updatedAt,
     },
@@ -248,7 +248,6 @@ export async function createPlatformSchool(
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      const defaultModules = await getModuleDefaults(tx)
       const admin = await tx.user.create({
         data: { email: input.adminEmail, name: input.adminName, passwordHash },
         select: { id: true, email: true, name: true },
@@ -258,7 +257,7 @@ export async function createPlatformSchool(
           name: input.name,
           slug,
           settings: { contactEmail: input.adminEmail },
-          modules: defaultModules as Prisma.InputJsonValue,
+          modules: DEFAULT_MODULES as Prisma.InputJsonValue,
         },
         select: { id: true, name: true, slug: true, status: true },
       })
@@ -387,39 +386,6 @@ export async function activatePlatformSchool(
     return next
   })
   return { school: updated }
-}
-
-export async function updatePlatformSchoolModules(
-  schoolId: string,
-  actorUserId: string,
-  input: Partial<SchoolModules>,
-) {
-  const school = await prisma.school.findUnique({
-    where: { id: schoolId },
-    select: { id: true, modules: true },
-  })
-  if (!school) {
-    throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
-  }
-  const current = resolveModules(school.modules)
-  const updates = cleanModuleUpdates(input)
-  const next = { ...current, ...updates }
-
-  return prisma.$transaction(async (tx) => {
-    await tx.school.update({
-      where: { id: schoolId },
-      data: { modules: next as Prisma.InputJsonValue },
-    })
-    await recordAudit(tx, {
-      schoolId,
-      actorUserId,
-      action: 'platform.school_modules_updated',
-      targetType: 'School',
-      targetId: schoolId,
-      metadata: { modules: updates, previous: current, next },
-    })
-    return { modules: next }
-  })
 }
 
 export async function listPlatformAuditLogs(query: ListPlatformAuditLogsQuery) {

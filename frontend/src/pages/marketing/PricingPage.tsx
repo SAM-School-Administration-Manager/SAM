@@ -32,7 +32,7 @@ const FAQ_ITEMS: Array<{ question: string; answer: string }> = [
   {
     question: 'Which modules can I add?',
     answer:
-      'Results, fees, announcements, admissions, timetable and website are available as add-on modules. Module activation and billing are managed with SAM during rollout while final pricing is confirmed.',
+      'Results, fees, announcements and admissions are available as add-on modules. The school website is included in the free core workspace. Module activation and billing are managed with SAM during rollout while final pricing is confirmed.',
   },
   {
     question: 'What happens if a payment is late?',
