@@ -533,6 +533,13 @@ describe('phase 5 — public school site and website builder', () => {
     expect(heroHeading.parentElement).toHaveStyle({ color: '#FFD166' })
     const heroImage = screen.getByAltText('School campus')
     expect(heroImage).toHaveClass('absolute', 'inset-0', 'h-full', 'w-full', 'object-cover')
+    expect(heroImage.nextElementSibling).toHaveClass(
+      'absolute',
+      'inset-0',
+      'z-[1]',
+      'bg-primary/40',
+    )
+    expect(heroImage.nextElementSibling).toHaveAttribute('aria-hidden', 'true')
     expect(await screen.findByText('Public: Open Day')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Sign in to portal' })).toHaveAttribute('href', '/login')
     expect(screen.getByRole('link', { name: 'About' })).toHaveAttribute('href', '/about')

@@ -295,7 +295,15 @@ export function SiteBlockRenderer({
 
     return (
       <section className="relative isolate flex min-h-[28rem] w-full items-end overflow-hidden bg-surface-container-low md:min-h-[36rem]">
-        {hasImage && <HeroBackgroundImage url={imageUrl} alt={imageAlt} />}
+        {hasImage && (
+          <>
+            <HeroBackgroundImage url={imageUrl} alt={imageAlt} />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 z-[1] bg-primary/40"
+            />
+          </>
+        )}
         <div
           className="relative z-10 mx-auto flex w-full max-w-6xl flex-col items-start gap-md px-md pb-2xl pt-3xl text-left md:px-xl md:pb-3xl"
           style={{ color: textColor }}
