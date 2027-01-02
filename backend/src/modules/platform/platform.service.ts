@@ -157,10 +157,11 @@ export async function getPlatformSchool(schoolId: string) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
   }
 
-  const [staff, invoices, announcements, activeStudents, recentAuditLogs] =
+  const [staff, studentFees, feeSchedules, announcements, activeStudents, recentAuditLogs] =
     await Promise.all([
       prisma.membership.count({ where: { schoolId, role: 'STAFF' } }),
-      prisma.invoice.count({ where: { schoolId } }),
+      prisma.studentTermFee.count({ where: { schoolId } }),
+      prisma.termFeeSchedule.count({ where: { schoolId } }),
       prisma.announcement.count({ where: { schoolId } }),
       prisma.studentProfile.count({ where: { schoolId, status: 'ACTIVE' } }),
       prisma.auditLog.findMany({
@@ -202,7 +203,8 @@ export async function getPlatformSchool(schoolId: string) {
     stats: {
       students: school._count.studentProfiles,
       staff,
-      invoices,
+      studentFees,
+      feeSchedules,
       announcements,
     },
     recentAuditLogs: recentAuditLogs.map(serializeAuditLog),

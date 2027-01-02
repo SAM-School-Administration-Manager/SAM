@@ -1,30 +1,55 @@
-import type { InvoiceStatus, Payment, Prisma } from '@prisma/client'
+import type { FeePayment, FeeRrr, Prisma } from '@prisma/client'
 import { env } from '../../config/env.js'
-import { buildFeeReceiptTemplate } from '../../lib/notifications/templates.js'
-
-export const invoiceInclude = {
-  student: {
-    include: {
-      user: { select: { id: true, name: true, email: true } },
-      classArm: { select: { id: true, level: true, arm: true } },
-    },
-  },
-  term: { include: { session: { select: { id: true, name: true } } } },
-  lines: {
-    include: { feeItem: { select: { id: true, name: true } } },
-    orderBy: { id: 'asc' as const },
-  },
-  payments: { orderBy: { createdAt: 'desc' as const } },
-} as const
-
-export type InvoiceWithRelations = Prisma.InvoiceGetPayload<{
-  include: typeof invoiceInclude
-}>
 
 export type Tx = Prisma.TransactionClient
 
+export const scheduleInclude = {
+  term: { include: { session: { select: { id: true, name: true, type: true, feesEnabled: true } } } },
+  classArm: { select: { id: true, level: true, arm: true, sessionId: true } },
+  publishedBy: { select: { id: true, name: true } },
+} as const
+
+export const scheduleListInclude = {
+  term: { select: { id: true, name: true, sessionId: true } },
+  classArm: { select: { id: true, level: true, arm: true } },
+  publishedBy: { select: { id: true, name: true } },
+} as const
+
+export const termFeeInclude = {
+  student: {
+    include: {
+      user: { select: { id: true, name: true, email: true, phone: true } },
+    },
+  },
+  term: {
+    include: {
+      session: { select: { id: true, name: true, type: true, feesEnabled: true } },
+    },
+  },
+  classArm: { select: { id: true, level: true, arm: true } },
+  schedule: { select: { id: true, amount: true, status: true } },
+  rrrs: { orderBy: { createdAt: 'desc' as const } },
+  payments: { orderBy: { paidAt: 'desc' as const } },
+} as const
+
+export type ScheduleWithRelations = Prisma.TermFeeScheduleGetPayload<{
+  include: typeof scheduleInclude
+}>
+
+export type ScheduleListRow = Prisma.TermFeeScheduleGetPayload<{
+  include: typeof scheduleListInclude
+}>
+
+export type TermFeeWithRelations = Prisma.StudentTermFeeGetPayload<{
+  include: typeof termFeeInclude
+}>
+
 export function formatClassLabel(level: string, arm: string): string {
   return arm ? `${level} ${arm}` : level
+}
+
+export function formatNaira(amount: number): string {
+  return `NGN ${new Intl.NumberFormat('en-NG').format(amount)}`
 }
 
 export function asRecord(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
@@ -33,106 +58,178 @@ export function asRecord(value: Prisma.JsonValue | null | undefined): Record<str
     : {}
 }
 
-export function formatNaira(amount: number): string {
-  return `NGN ${new Intl.NumberFormat('en-NG').format(amount)}`
-}
-
-export function serializePayment(payment: Payment) {
-  return {
-    id: payment.id,
-    schoolId: payment.schoolId,
-    invoiceId: payment.invoiceId,
-    studentId: payment.studentId,
-    amount: payment.amount,
-    method: payment.method,
-    providerRef: payment.providerRef,
-    reference: payment.reference,
-    status: payment.status,
-    paidAt: payment.paidAt,
-    recordedBy: payment.recordedBy,
-    receiptNo: payment.receiptNo,
-    note: payment.note,
-    createdAt: payment.createdAt,
-    updatedAt: payment.updatedAt,
-  }
-}
-
-export function sumSuccessfulPayments(payments: Array<{ amount: number; status: string }>): number {
-  return payments
-    .filter((payment) => payment.status === 'SUCCESS')
-    .reduce((sum, payment) => sum + payment.amount, 0)
-}
-
-export function serializeInvoice(invoice: InvoiceWithRelations) {
-  const paid = sumSuccessfulPayments(invoice.payments)
-  const balance = Math.max(0, invoice.total - paid)
-  return {
-    id: invoice.id,
-    schoolId: invoice.schoolId,
-    studentId: invoice.studentId,
-    termId: invoice.termId,
-    total: invoice.total,
-    status: invoice.status,
-    dueDate: invoice.dueDate,
-    paid,
-    balance,
-    createdAt: invoice.createdAt,
-    updatedAt: invoice.updatedAt,
-    student: {
-      id: invoice.student.id,
-      userId: invoice.student.userId,
-      admissionNo: invoice.student.admissionNo,
-      fullName: invoice.student.user.name,
-      email: invoice.student.user.email,
-      classArmId: invoice.student.classArmId,
-      classLabel: invoice.student.classArm
-        ? formatClassLabel(invoice.student.classArm.level, invoice.student.classArm.arm)
-        : null,
-    },
-    term: {
-      id: invoice.term.id,
-      name: invoice.term.name,
-      sessionId: invoice.term.session.id,
-      sessionName: invoice.term.session.name,
-      startsAt: invoice.term.startsAt,
-      endsAt: invoice.term.endsAt,
-    },
-    lines: invoice.lines.map((line) => ({
-      id: line.id,
-      feeItemId: line.feeItemId,
-      description: line.description,
-      amount: line.amount,
-      feeItem: line.feeItem ? { id: line.feeItem.id, name: line.feeItem.name } : null,
-    })),
-    lineCount: invoice.lines.length,
-    payments: invoice.payments.map(serializePayment),
-  }
-}
-
-export async function recomputeInvoiceStatus(
-  tx: Tx,
-  invoiceId: string,
-  total: number,
-): Promise<InvoiceStatus> {
-  const aggregate = await tx.payment.aggregate({
-    where: { invoiceId, status: 'SUCCESS' },
-    _sum: { amount: true },
-  })
-  const paid = aggregate._sum.amount ?? 0
-  const status: InvoiceStatus = paid >= total ? 'PAID' : paid > 0 ? 'PARTIAL' : 'UNPAID'
-  await tx.invoice.update({ where: { id: invoiceId }, data: { status } })
-  return status
-}
-
 export function schoolShortCode(slug: string): string {
   const code = slug.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6)
   return code || 'SCH'
 }
 
+export function slipPath(token: string): string {
+  return `/fees/slip/${token}`
+}
+
+export function slipUrl(token: string): string {
+  return `${env.APP_URL.replace(/\/+$/, '')}${slipPath(token)}`
+}
+
+export function serializeFeeSchedule(schedule: ScheduleWithRelations) {
+  return {
+    id: schedule.id,
+    schoolId: schedule.schoolId,
+    termId: schedule.termId,
+    classArmId: schedule.classArmId,
+    amount: schedule.amount,
+    status: schedule.status,
+    publishedAt: schedule.publishedAt,
+    publishedById: schedule.publishedById,
+    publishedBy: schedule.publishedBy
+      ? { id: schedule.publishedBy.id, name: schedule.publishedBy.name }
+      : null,
+    createdAt: schedule.createdAt,
+    updatedAt: schedule.updatedAt,
+    term: {
+      id: schedule.term.id,
+      name: schedule.term.name,
+      startsAt: schedule.term.startsAt,
+      endsAt: schedule.term.endsAt,
+      isCurrent: schedule.term.isCurrent,
+      sessionId: schedule.term.session.id,
+      sessionName: schedule.term.session.name,
+      sessionType: schedule.term.session.type,
+      feesEnabled: schedule.term.session.feesEnabled,
+    },
+    classArm: {
+      id: schedule.classArm.id,
+      level: schedule.classArm.level,
+      arm: schedule.classArm.arm,
+      label: formatClassLabel(schedule.classArm.level, schedule.classArm.arm),
+    },
+    classLabel: formatClassLabel(schedule.classArm.level, schedule.classArm.arm),
+  }
+}
+
+export function serializeScheduleListRow(schedule: ScheduleListRow) {
+  return {
+    id: schedule.id,
+    schoolId: schedule.schoolId,
+    termId: schedule.termId,
+    classArmId: schedule.classArmId,
+    amount: schedule.amount,
+    status: schedule.status,
+    publishedAt: schedule.publishedAt,
+    publishedById: schedule.publishedById,
+    publishedBy: schedule.publishedBy
+      ? { id: schedule.publishedBy.id, name: schedule.publishedBy.name }
+      : null,
+    createdAt: schedule.createdAt,
+    updatedAt: schedule.updatedAt,
+    term: {
+      id: schedule.term.id,
+      name: schedule.term.name,
+      sessionId: schedule.term.sessionId,
+    },
+    classArm: {
+      id: schedule.classArm.id,
+      level: schedule.classArm.level,
+      arm: schedule.classArm.arm,
+      label: formatClassLabel(schedule.classArm.level, schedule.classArm.arm),
+    },
+    classLabel: formatClassLabel(schedule.classArm.level, schedule.classArm.arm),
+  }
+}
+
+export function serializeFeeRrr(rrr: FeeRrr) {
+  return {
+    id: rrr.id,
+    schoolId: rrr.schoolId,
+    studentId: rrr.studentId,
+    studentTermFeeId: rrr.studentTermFeeId,
+    rrr: rrr.rrr,
+    orderId: rrr.orderId,
+    amount: rrr.amount,
+    status: rrr.status,
+    provider: rrr.provider,
+    slipToken: rrr.slipToken,
+    slipPath: slipPath(rrr.slipToken),
+    slipUrl: slipUrl(rrr.slipToken),
+    expiresAt: rrr.expiresAt,
+    lastCheckedAt: rrr.lastCheckedAt,
+    paidAt: rrr.paidAt,
+    createdAt: rrr.createdAt,
+    updatedAt: rrr.updatedAt,
+  }
+}
+
+export function serializeFeePayment(payment: FeePayment) {
+  return {
+    id: payment.id,
+    schoolId: payment.schoolId,
+    studentId: payment.studentId,
+    studentTermFeeId: payment.studentTermFeeId,
+    feeRrrId: payment.feeRrrId,
+    rrr: payment.rrr,
+    amount: payment.amount,
+    status: payment.status,
+    receiptNo: payment.receiptNo,
+    paidAt: payment.paidAt,
+    createdAt: payment.createdAt,
+    updatedAt: payment.updatedAt,
+  }
+}
+
+export function serializeTermFee(termFee: TermFeeWithRelations) {
+  const paid = termFee.payments.reduce((sum, payment) => sum + payment.amount, 0)
+  const outstanding = Math.max(0, termFee.amount - paid)
+  const latestRrr = termFee.rrrs[0] ?? null
+  return {
+    id: termFee.id,
+    schoolId: termFee.schoolId,
+    studentId: termFee.studentId,
+    termId: termFee.termId,
+    classArmId: termFee.classArmId,
+    scheduleId: termFee.scheduleId,
+    amount: termFee.amount,
+    paid,
+    outstanding,
+    status: outstanding === 0 ? ('PAID' as const) : ('UNPAID' as const),
+    student: {
+      id: termFee.student.id,
+      userId: termFee.student.userId,
+      admissionNo: termFee.student.admissionNo,
+      fullName: termFee.student.user.name,
+      email: termFee.student.user.email,
+      phone: termFee.student.phone,
+      status: termFee.student.status,
+    },
+    term: {
+      id: termFee.term.id,
+      name: termFee.term.name,
+      startsAt: termFee.term.startsAt,
+      endsAt: termFee.term.endsAt,
+      isCurrent: termFee.term.isCurrent,
+      sessionId: termFee.term.session.id,
+      sessionName: termFee.term.session.name,
+      sessionType: termFee.term.session.type,
+      feesEnabled: termFee.term.session.feesEnabled,
+    },
+    classArm: {
+      id: termFee.classArm.id,
+      level: termFee.classArm.level,
+      arm: termFee.classArm.arm,
+      label: formatClassLabel(termFee.classArm.level, termFee.classArm.arm),
+    },
+    classLabel: formatClassLabel(termFee.classArm.level, termFee.classArm.arm),
+    schedule: termFee.schedule,
+    rrr: latestRrr ? serializeFeeRrr(latestRrr) : null,
+    rrrs: termFee.rrrs.map(serializeFeeRrr),
+    payments: termFee.payments.map(serializeFeePayment),
+    createdAt: termFee.createdAt,
+    updatedAt: termFee.updatedAt,
+  }
+}
+
 /**
  * Generates a globally unique receipt number of the form
- * `RCPT-<school short code>-<sequence>`. Scans existing receipts for the school
- * and checks uniqueness globally before returning.
+ * `RCPT-<school short code>-<sequence>` for school-fee payments.
  */
 export async function generateReceiptNo(
   tx: Tx,
@@ -140,13 +237,12 @@ export async function generateReceiptNo(
   schoolSlug: string,
 ): Promise<string> {
   const prefix = `RCPT-${schoolShortCode(schoolSlug)}-`
-  const existing = await tx.payment.findMany({
+  const existing = await tx.feePayment.findMany({
     where: { schoolId, receiptNo: { startsWith: prefix } },
     select: { receiptNo: true },
   })
   let maxSequence = 0
   for (const row of existing) {
-    if (!row.receiptNo) continue
     const suffix = row.receiptNo.slice(prefix.length)
     const parsed = Number(suffix)
     if (Number.isInteger(parsed) && parsed > maxSequence) maxSequence = parsed
@@ -154,121 +250,12 @@ export async function generateReceiptNo(
   let next = maxSequence + 1
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const candidate = `${prefix}${String(next).padStart(4, '0')}`
-    const clash = await tx.payment.findUnique({ where: { receiptNo: candidate }, select: { id: true } })
+    const clash = await tx.feePayment.findUnique({
+      where: { receiptNo: candidate },
+      select: { id: true },
+    })
     if (!clash) return candidate
     next += 1
   }
   return `${prefix}${Date.now().toString(36).toUpperCase()}`
-}
-
-export function generateManualProviderRef(): string {
-  const random = Math.floor(Math.random() * 0xffffffff)
-    .toString(16)
-    .padStart(8, '0')
-    .toUpperCase()
-  return `MAN-${Date.now().toString(36).toUpperCase()}-${random}`
-}
-
-export type PaymentSideEffectContext = {
-  school: { id: string; name: string; slug: string }
-  student: {
-    userId: string
-    admissionNo: string
-    name: string
-    email: string | null
-  }
-  invoice: {
-    id: string
-    termId: string
-    termName: string
-    sessionName: string
-    total: number
-  }
-  payment: Payment
-  /** Remaining balance after this payment, included in receipt text. */
-  balanceAfter: number
-}
-
-/**
- * Creates the student in-app notification and enqueues outbox receipt messages
- * to every verified channel linked to the student. Outbox rows are deduped by
- * payment id so a replay cannot enqueue duplicates.
- */
-export async function recordPaymentSideEffects(
-  tx: Tx,
-  context: PaymentSideEffectContext,
-): Promise<void> {
-  const { school, student, invoice, payment } = context
-  const receiptNo = payment.receiptNo ?? ''
-  const amountText = formatNaira(payment.amount)
-  const paidAtText = (payment.paidAt ?? new Date()).toISOString().slice(0, 10)
-
-  await tx.notification.create({
-    data: {
-      userId: student.userId,
-      schoolId: school.id,
-      type: 'FEE_PAYMENT',
-      title: `Payment received — ${receiptNo}`,
-      body: `We received ${amountText} for ${invoice.termName} (${invoice.sessionName}) fees. Receipt ${receiptNo}. Outstanding balance: ${formatNaira(context.balanceAfter)}.`,
-      link: '/student/fees',
-    },
-  })
-
-  const links = await tx.channelLink.findMany({
-    where: {
-      userId: student.userId,
-      verifiedAt: { not: null },
-      channel: { schoolId: school.id, verifiedAt: { not: null } },
-    },
-    include: { channel: true },
-  })
-  if (links.length === 0) return
-
-  const preference = await tx.notificationPreference.findUnique({
-    where: { userId: student.userId },
-    select: { feeReceipts: true },
-  })
-  if (preference && preference.feeReceipts === false) return
-
-  const baseUrl = env.APP_URL.replace(/\/+$/, '')
-  const rows: Prisma.OutboxMessageCreateManyInput[] = links.map((link) => {
-    const provider = link.channel.type
-    const rendered = buildFeeReceiptTemplate({
-      schoolName: school.name,
-      studentName: student.name,
-      amountText,
-      termName: invoice.termName,
-      sessionName: invoice.sessionName,
-      receiptNo,
-      method: payment.method,
-      paidAtText,
-      invoiceTotalText: formatNaira(invoice.total),
-      balanceText: formatNaira(context.balanceAfter),
-      provider,
-      portalUrl: `${baseUrl}/student/fees`,
-      payload: {
-        paymentId: payment.id,
-        invoiceId: invoice.id,
-        receiptNo,
-        amount: payment.amount,
-        method: payment.method,
-        studentId: payment.studentId,
-        admissionNo: student.admissionNo,
-      },
-    })
-    return {
-      schoolId: school.id,
-      kind: 'FEE_RECEIPT',
-      recipientUserId: student.userId,
-      channelId: link.channelId,
-      provider,
-      recipient: link.channel.value,
-      subject: rendered.subject,
-      body: rendered.text,
-      payload: rendered.payload,
-      dedupeKey: `fee-receipt:${payment.id}:user:${student.userId}:channel:${link.channelId}`,
-    }
-  })
-
-  await tx.outboxMessage.createMany({ data: rows, skipDuplicates: true })
 }

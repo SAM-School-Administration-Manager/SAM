@@ -17,6 +17,7 @@ const RESERVED_APP_SLUGS = new Set([
   'admin',
   'staff',
   'student',
+  'fees',
 ])
 
 export function PublicSitePage() {

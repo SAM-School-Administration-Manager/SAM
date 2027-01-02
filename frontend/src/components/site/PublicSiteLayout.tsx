@@ -106,6 +106,14 @@ export function PublicSiteLayout() {
                 {item.title}
               </Link>
             ))}
+            {school.modules.sessionsFees && (
+              <Link
+                to={publicSiteHref('/fees/request')}
+                className="rounded-full px-sm py-xs font-label text-label-md text-on-surface-variant transition-colors duration-150 hover:bg-surface-container-low hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              >
+                Request fee RRR
+              </Link>
+            )}
             <Link
               to="/login"
               className="inline-flex h-10 items-center justify-center rounded-full bg-primary px-md font-label text-label-md text-on-primary transition-colors duration-150 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"

@@ -184,8 +184,8 @@ const publicSchool: PublicSchoolResponse = {
 }
 
 const classes = [
-  { id: 'class-1', level: 'JSS 1', arm: 'A', label: 'JSS 1 A' },
-  { id: 'class-2', level: 'JSS 1', arm: 'B', label: 'JSS 1 B' },
+  { id: 'class-1', sessionId: 'sess-1', sessionName: '2025/2026', level: 'JSS 1', arm: 'A', label: 'JSS 1 A' },
+  { id: 'class-2', sessionId: 'sess-1', sessionName: '2025/2026', level: 'JSS 1', arm: 'B', label: 'JSS 1 B' },
 ]
 
 function makeApplication(overrides: Partial<AdmissionApplication> = {}): AdmissionApplication {
@@ -200,6 +200,8 @@ function makeApplication(overrides: Partial<AdmissionApplication> = {}): Admissi
     dateOfBirth: '2012-05-10',
     gender: 'Male',
     address: '5 Unity Close, Enugu',
+    sessionId: 'sess-1',
+    session: { id: 'sess-1', name: '2025/2026', type: 'MAIN' },
     classAppliedId: 'class-1',
     classApplied: { ...classes[0]!, label: 'JSS 1 A' },
     answers: {},
@@ -263,6 +265,14 @@ describe('phase 6 — admissions and timetable', () => {
         return jsonResponse({
           schoolName: 'Demo Academy',
           admissionsEnabled: true,
+          sessions: [
+            {
+              id: 'sess-1',
+              name: '2025/2026',
+              type: 'MAIN',
+              classArms: [classes[0]],
+            },
+          ],
           classArms: [classes[0]],
         })
       }
@@ -286,7 +296,6 @@ describe('phase 6 — admissions and timetable', () => {
     renderAt('/admissions')
 
     expect(await screen.findByRole('heading', { name: 'Admissions 2026' })).toBeInTheDocument()
-    expect(await screen.findByRole('option', { name: 'JSS 1 A' })).toBeInTheDocument()
 
     await browser.click(screen.getByRole('button', { name: 'Submit application' }))
     expect(
@@ -294,8 +303,10 @@ describe('phase 6 — admissions and timetable', () => {
     ).toBeInTheDocument()
 
     await browser.type(screen.getByLabelText(/applicant's full name/i), 'Chidi Obi')
-    await browser.type(screen.getByLabelText('Email address'), 'chidi@example.com')
-    await browser.type(screen.getByLabelText('Phone number'), '08012345678')
+    await browser.type(screen.getByLabelText(/email address/i), 'chidi@example.com')
+    await browser.type(screen.getByLabelText(/phone number/i), '08012345678')
+    await browser.selectOptions(screen.getByLabelText(/Session applying into/i), 'sess-1')
+    expect(await screen.findByRole('option', { name: 'JSS 1 A' })).toBeInTheDocument()
     await browser.selectOptions(screen.getByLabelText('Class applied for'), 'class-1')
     await browser.click(screen.getByRole('button', { name: 'Submit application' }))
 
@@ -311,6 +322,7 @@ describe('phase 6 — admissions and timetable', () => {
       applicantName: 'Chidi Obi',
       applicantEmail: 'chidi@example.com',
       applicantPhone: '08012345678',
+      sessionId: 'sess-1',
       classAppliedId: 'class-1',
     })
     expect(submit?.headers.Authorization).toBeUndefined()

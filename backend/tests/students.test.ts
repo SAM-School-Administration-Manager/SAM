@@ -22,13 +22,36 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
   return res.body as AdminSession
 }
 
+const sessionIds = new Map<string, string>()
+
+async function getSessionId(admin: AdminSession) {
+  const cached = sessionIds.get(admin.activeSchool.id)
+  if (cached) return cached
+  const existing = await request(app)
+    .get(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
+    .set('Authorization', `Bearer ${admin.accessToken}`)
+  expect(existing.status).toBe(200)
+  if (existing.body.sessions.length > 0) {
+    sessionIds.set(admin.activeSchool.id, existing.body.sessions[0].id)
+    return existing.body.sessions[0].id as string
+  }
+  const res = await request(app)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
+    .set('Authorization', `Bearer ${admin.accessToken}`)
+    .send({ name: '2026/2027' })
+  expect(res.status).toBe(201)
+  sessionIds.set(admin.activeSchool.id, res.body.id)
+  return res.body.id as string
+}
+
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+  const sessionId = await getSessionId(admin)
   const res = await request(app)
     .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
     .set('Authorization', `Bearer ${admin.accessToken}`)
-    .send({ level, arm })
+    .send({ sessionId, level, arm })
   expect(res.status).toBe(201)
-  return res.body as { id: string; level: string; arm: string }
+  return res.body as { id: string; level: string; arm: string; sessionId: string }
 }
 
 async function addStaff(admin: AdminSession, email = 'teacher@example.com') {
@@ -57,6 +80,7 @@ const TEMPLATE_HEADERS = [
   'Admission No',
   'Full Name',
   'Class',
+  'Email',
   'Phone',
   'Gender',
   'Date of Birth',
@@ -68,6 +92,7 @@ type TestRow = {
   admissionNo?: string
   fullName?: string
   className?: string
+  email?: string
   phone?: string
   gender?: string
   dateOfBirth?: string
@@ -84,6 +109,7 @@ async function buildWorkbook(rows: TestRow[]): Promise<Buffer> {
       row.admissionNo ?? '',
       row.fullName ?? '',
       row.className ?? '',
+      row.email ?? '',
       row.phone ?? '',
       row.gender ?? '',
       row.dateOfBirth ?? '',
@@ -103,6 +129,7 @@ const VALID_ROWS = [
     admissionNo: 'ADM001',
     fullName: 'Ada Obi',
     className: 'JSS 1 A',
+    email: 'ada.obi@example.com',
     phone: '08012345678',
     gender: 'Female',
     dateOfBirth: '2012-09-14',
@@ -113,6 +140,7 @@ const VALID_ROWS = [
     admissionNo: 'ADM002',
     fullName: 'Tunde Ade',
     className: 'JSS 1 A',
+    email: 'tunde.ade@example.com',
     phone: '+2348023456789',
     gender: 'Male',
     dateOfBirth: '2012-03-02',
@@ -129,6 +157,7 @@ async function uploadValidate(
   return request(app)
     .post(`${studentsBase(admin)}/import/validate`)
     .set('Authorization', `Bearer ${admin.accessToken}`)
+    .field('sessionId', await getSessionId(admin))
     .field('passwordFields', JSON.stringify(passwordFields))
     .attach('file', buffer, 'students.xlsx')
 }
@@ -141,7 +170,12 @@ async function commitImport(
   return request(app)
     .post(`${studentsBase(admin)}/import/commit`)
     .set('Authorization', `Bearer ${admin.accessToken}`)
-    .send({ fileName: 'students.xlsx', passwordFields, rows })
+    .send({
+      sessionId: await getSessionId(admin),
+      fileName: 'students.xlsx',
+      passwordFields,
+      rows,
+    })
 }
 
 describe('student Excel import and credentials', () => {
@@ -248,6 +282,7 @@ describe('student Excel import and credentials', () => {
     const missingFile = await request(app)
       .post(`${studentsBase(admin)}/import/validate`)
       .set('Authorization', `Bearer ${admin.accessToken}`)
+      .field('sessionId', await getSessionId(admin))
       .field('passwordFields', JSON.stringify(['admissionNo', 'fullName']))
     expect(missingFile.status).toBe(400)
     expect(missingFile.body.error.code).toBe('VALIDATION_ERROR')
@@ -255,6 +290,7 @@ describe('student Excel import and credentials', () => {
     const badFile = await request(app)
       .post(`${studentsBase(admin)}/import/validate`)
       .set('Authorization', `Bearer ${admin.accessToken}`)
+      .field('sessionId', await getSessionId(admin))
       .field('passwordFields', JSON.stringify(['admissionNo', 'fullName']))
       .attach('file', Buffer.from('not an excel file'), 'students.xlsx')
     expect(badFile.status).toBe(400)
@@ -263,6 +299,7 @@ describe('student Excel import and credentials', () => {
     const badFields = await request(app)
       .post(`${studentsBase(admin)}/import/validate`)
       .set('Authorization', `Bearer ${admin.accessToken}`)
+      .field('sessionId', await getSessionId(admin))
       .field('passwordFields', '{not-json')
       .attach('file', await buildWorkbook([VALID_ROWS[0]!]), 'students.xlsx')
     expect(badFields.status).toBe(400)
@@ -271,6 +308,7 @@ describe('student Excel import and credentials', () => {
     const noFields = await request(app)
       .post(`${studentsBase(admin)}/import/validate`)
       .set('Authorization', `Bearer ${admin.accessToken}`)
+      .field('sessionId', await getSessionId(admin))
       .field('passwordFields', JSON.stringify([]))
       .attach('file', await buildWorkbook([VALID_ROWS[0]!]), 'students.xlsx')
     expect(noFields.status).toBe(400)
@@ -295,8 +333,8 @@ describe('student Excel import and credentials', () => {
     expect(res.body.jobId).toEqual(expect.any(String))
 
     const users = await testPrisma.user.findMany({
-      where: { email: null },
-      include: { studentProfile: true, memberships: true },
+      where: { memberships: { some: { schoolId: admin.activeSchool.id, role: 'STUDENT' } } },
+      include: { studentProfile: { include: { enrollments: true } }, memberships: true },
       orderBy: { username: 'asc' },
     })
     expect(users).toHaveLength(2)
@@ -304,18 +342,21 @@ describe('student Excel import and credentials', () => {
     const ada = users.find((user) => user.username === 'ADM001')!
     expect(ada).toMatchObject({
       name: 'Ada Obi',
+      email: 'ada.obi@example.com',
       phone: '+2348012345678',
       mustChangePassword: true,
     })
     expect(ada.studentProfile).toMatchObject({
       schoolId: admin.activeSchool.id,
-      classArmId: classArm.id,
       admissionNo: 'ADM001',
       phone: '+2348012345678',
       guardianPhone: '+2348087654321',
       status: 'ACTIVE',
       initialPasswordFields: ['admissionNo', 'fullName'],
     })
+    expect(ada.studentProfile?.enrollments).toEqual([
+      expect.objectContaining({ sessionId: classArm.sessionId, classArmId: classArm.id }),
+    ])
     expect(ada.memberships).toEqual([
       expect.objectContaining({ schoolId: admin.activeSchool.id, role: 'STUDENT', status: 'ACTIVE' }),
     ])
@@ -332,6 +373,7 @@ describe('student Excel import and credentials', () => {
     const job = await testPrisma.importJob.findUnique({ where: { id: res.body.jobId } })
     expect(job).toMatchObject({
       schoolId: admin.activeSchool.id,
+      sessionId: classArm.sessionId,
       type: 'STUDENTS',
       fileName: 'students.xlsx',
       status: 'COMPLETED',
@@ -428,6 +470,7 @@ describe('student roster management', () => {
       admissionNo: 'ADM003',
       fullName: 'Ngozi Eze',
       classArmId: otherClass.id,
+      email: 'ngozi.eze@example.com',
       phone: '08033334444',
       passwordFields: ['admissionNo', 'fullName'],
     })
@@ -441,6 +484,9 @@ describe('student roster management', () => {
       .send({
         admissionNo: 'adm003',
         fullName: 'Another Name',
+        classArmId: classArm.id,
+        email: 'another@example.com',
+        phone: '08099990000',
         passwordFields: ['admissionNo', 'fullName'],
       })
     expect(duplicate.status).toBe(400)
@@ -452,6 +498,9 @@ describe('student roster management', () => {
       .send({
         admissionNo: 'A1',
         fullName: 'Bo',
+        classArmId: classArm.id,
+        email: 'bo@example.com',
+        phone: '08099990001',
         passwordFields: ['admissionNo', 'fullName'],
       })
     expect(badRecipe.status).toBe(400)
@@ -459,13 +508,18 @@ describe('student roster management', () => {
     const updated = await request(app)
       .patch(`${base}/${studentId}`)
       .set(auth)
-      .send({ fullName: 'Ngozi Ada Eze', classArmId: classArm.id, gender: 'Female' })
+      .send({ fullName: 'Ngozi Ada Eze', gender: 'Female' })
     expect(updated.status).toBe(200)
     expect(updated.body).toMatchObject({
       fullName: 'Ngozi Ada Eze',
-      classLabel: 'JSS 1 A',
       gender: 'Female',
     })
+    const moved = await request(app)
+      .post(`${base}/${studentId}/enrollments`)
+      .set(auth)
+      .send({ sessionId: classArm.sessionId, classArmId: classArm.id })
+    expect(moved.status).toBe(200)
+    expect(moved.body).toMatchObject({ classArmId: classArm.id, classLabel: 'JSS 1 A' })
 
     const studentUser = await testPrisma.studentProfile.findUniqueOrThrow({
       where: { id: studentId },
@@ -540,7 +594,7 @@ describe('student roster management', () => {
     const staffImport = await request(app)
       .post(`${studentsBase(first)}/import/commit`)
       .set('Authorization', `Bearer ${staff.token}`)
-      .send({ passwordFields: ['admissionNo', 'fullName'], rows: VALID_ROWS })
+      .send({ sessionId: await getSessionId(first), passwordFields: ['admissionNo', 'fullName'], rows: VALID_ROWS })
     expect(staffImport.status).toBe(403)
 
     const crossList = await request(app)

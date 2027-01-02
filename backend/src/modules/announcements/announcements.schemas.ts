@@ -14,6 +14,13 @@ const nullableTrimmedString = (max: number) =>
 
 const announcementContentShape = {
   scope: announcementScopeSchema,
+  sessionId: z
+    .string()
+    .trim()
+    .max(60)
+    .transform((value) => (value === '' ? null : value))
+    .nullable()
+    .optional(),
   classArmId: z
     .string()
     .trim()
@@ -46,6 +53,13 @@ export type CreateAnnouncementInput = z.infer<typeof createAnnouncementSchema>
 export const updateAnnouncementSchema = z
   .object({
     scope: announcementScopeSchema.optional(),
+    sessionId: z
+      .string()
+      .trim()
+      .max(60)
+      .transform((value) => (value === '' ? null : value))
+      .nullable()
+      .optional(),
     classArmId: z
       .string()
       .trim()
@@ -78,6 +92,7 @@ export type UpdateAnnouncementInput = z.infer<typeof updateAnnouncementSchema>
 export const listAnnouncementsQuerySchema = z.object({
   scope: announcementScopeSchema.optional(),
   status: announcementStatusSchema.optional(),
+  sessionId: z.string().trim().min(1).max(60).optional(),
   classArmId: z.string().trim().min(1).max(60).optional(),
   authorId: z.string().trim().min(1).max(60).optional(),
   search: z.string().trim().max(120).optional(),

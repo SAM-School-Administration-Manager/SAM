@@ -110,17 +110,24 @@ describe('academic setup endpoints', () => {
     const base = academicBase(admin.activeSchool.id)
     const auth = { Authorization: `Bearer ${admin.accessToken}` }
 
+    const sessionRes = await request(app)
+      .post(`${base}/sessions`)
+      .set(auth)
+      .send({ name: '2025/2026' })
+    expect(sessionRes.status).toBe(201)
+    const sessionId = sessionRes.body.id as string
+
     const classRes = await request(app)
       .post(`${base}/classes`)
       .set(auth)
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId, level: 'JSS 1', arm: 'A' })
     expect(classRes.status).toBe(201)
-    expect(classRes.body).toMatchObject({ level: 'JSS 1', arm: 'A' })
+    expect(classRes.body).toMatchObject({ level: 'JSS 1', arm: 'A', sessionId })
 
     const duplicateClass = await request(app)
       .post(`${base}/classes`)
       .set(auth)
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId, level: 'JSS 1', arm: 'A' })
     expect(duplicateClass.status).toBe(409)
 
     const updatedClass = await request(app)
@@ -133,14 +140,14 @@ describe('academic setup endpoints', () => {
     const subjectRes = await request(app)
       .post(`${base}/subjects`)
       .set(auth)
-      .send({ name: 'Mathematics', code: 'MTH' })
+      .send({ sessionId, name: 'Mathematics', code: 'MTH' })
     expect(subjectRes.status).toBe(201)
-    expect(subjectRes.body).toMatchObject({ name: 'Mathematics', code: 'MTH' })
+    expect(subjectRes.body).toMatchObject({ name: 'Mathematics', code: 'MTH', sessionId })
 
     const duplicateSubject = await request(app)
       .post(`${base}/subjects`)
       .set(auth)
-      .send({ name: 'Mathematics' })
+      .send({ sessionId, name: 'Mathematics' })
     expect(duplicateSubject.status).toBe(409)
 
     const clearedCode = await request(app)
@@ -197,10 +204,15 @@ describe('academic setup endpoints', () => {
       .set('Authorization', `Bearer ${second.accessToken}`)
     expect(crossTenantRead.status).toBe(403)
 
+    const firstSession = await request(app)
+      .post(`${base}/sessions`)
+      .set('Authorization', `Bearer ${first.accessToken}`)
+      .send({ name: '2025/2026' })
+    expect(firstSession.status).toBe(201)
     const created = await request(app)
       .post(`${base}/classes`)
       .set('Authorization', `Bearer ${first.accessToken}`)
-      .send({ level: 'SSS 2' })
+      .send({ sessionId: firstSession.body.id, level: 'SSS 2' })
     expect(created.status).toBe(201)
 
     const secondBase = academicBase(second.activeSchool.id)

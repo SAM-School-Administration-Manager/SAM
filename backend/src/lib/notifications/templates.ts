@@ -128,6 +128,44 @@ export function buildFeeReceiptTemplate(input: FeeReceiptTemplateInput): Rendere
   return { subject, text, payload: input.payload }
 }
 
+export type FeeRrrTemplateInput = {
+  schoolName: string
+  studentName: string
+  amountText: string
+  termName: string
+  sessionName: string
+  rrr: string
+  expiresAtText: string
+  slipUrl: string
+  provider: ChannelType
+  payload: Prisma.InputJsonObject
+}
+
+export function buildFeeRrrTemplate(input: FeeRrrTemplateInput): RenderedTemplate {
+  const subject =
+    input.provider === 'EMAIL'
+      ? `${input.schoolName}: School fee RRR for ${input.termName} (${input.sessionName})`
+      : null
+  const text =
+    input.provider === 'EMAIL'
+      ? [
+          `Dear ${input.studentName},`,
+          '',
+          `A Remita Retrieval Reference (RRR) has been generated for your school fees.`,
+          `Session: ${input.sessionName}`,
+          `Term: ${input.termName}`,
+          `Amount: ${input.amountText}`,
+          `RRR: ${input.rrr}`,
+          `Valid until: ${input.expiresAtText}`,
+          '',
+          `View and print your invoice/slip: ${input.slipUrl}`,
+          '',
+          `— ${input.schoolName}`,
+        ].join('\n')
+      : `${input.schoolName}: ${input.termName} (${input.sessionName}) school fees ${input.amountText}. RRR ${input.rrr}. View slip: ${input.slipUrl}`
+  return { subject, text, payload: input.payload }
+}
+
 export type BillingReminderTemplateInput = {
   schoolName: string
   planName: string

@@ -1,6 +1,7 @@
 export const NOTIFICATION_TYPES = [
   'ANNOUNCEMENT',
   'FEE_PAYMENT',
+  'FEE_RRR',
   'FEE_RECEIPT',
   'MGT_COPY',
   'PASSWORD_RESET',
@@ -23,6 +24,7 @@ export type NotificationChannel =
 
 export const OUTBOX_KIND_TO_NOTIFICATION_TYPE: Record<string, NotificationType> = {
   ANNOUNCEMENT: 'ANNOUNCEMENT',
+  FEE_RRR: 'FEE_RRR',
   FEE_RECEIPT: 'FEE_RECEIPT',
   MGT_COPY: 'MGT_COPY',
   PASSWORD_RESET: 'PASSWORD_RESET',
@@ -37,6 +39,7 @@ export const NOTIFICATION_TYPE_CHANNELS: Record<
 > = {
   ANNOUNCEMENT: ['IN_APP', 'EMAIL', 'SMS', 'WHATSAPP'],
   FEE_PAYMENT: ['IN_APP'],
+  FEE_RRR: ['EMAIL', 'SMS'],
   FEE_RECEIPT: ['EMAIL', 'SMS', 'WHATSAPP'],
   MGT_COPY: ['EMAIL'],
   PASSWORD_RESET: ['EMAIL', 'SMS', 'WHATSAPP'],

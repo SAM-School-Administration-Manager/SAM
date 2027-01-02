@@ -11,12 +11,30 @@ import {
   smallButtonClass,
 } from './styles'
 
-type SessionForm = { name: string; startsAt: string; endsAt: string }
-type EditingSession = SessionForm & { id: string }
+type SessionForm = {
+  name: string
+  type: 'MAIN' | 'LESSON'
+  feesEnabled: boolean
+  startsAt: string
+  endsAt: string
+}
+type EditingSession = {
+  id: string
+  name: string
+  type: 'MAIN' | 'LESSON'
+  startsAt: string
+  endsAt: string
+}
 type TermForm = { name: string; startsAt: string; endsAt: string; isCurrent: boolean }
 type EditingTerm = TermForm & { id: string }
 
-const emptySessionForm: SessionForm = { name: '', startsAt: '', endsAt: '' }
+const emptySessionForm: SessionForm = {
+  name: '',
+  type: 'MAIN',
+  feesEnabled: true,
+  startsAt: '',
+  endsAt: '',
+}
 
 export function SessionsPanel({ schoolId }: { schoolId: string }) {
   const queryClient = useQueryClient()
@@ -69,6 +87,8 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
           method: 'POST',
           body: {
             name,
+            type: sessionForm.type,
+            feesEnabled: sessionForm.feesEnabled,
             startsAt: sessionForm.startsAt || undefined,
             endsAt: sessionForm.endsAt || undefined,
           },
@@ -93,6 +113,7 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
           method: 'PATCH',
           body: {
             name,
+            type: editingSession.type,
             startsAt: editingSession.startsAt || undefined,
             endsAt: editingSession.endsAt || undefined,
           },
@@ -193,7 +214,7 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
           onSubmit={submitSession}
           className="mt-lg grid grid-cols-1 items-end gap-md sm:grid-cols-2 lg:grid-cols-4"
         >
-          <label className="flex flex-col gap-xs sm:col-span-2 lg:col-span-1">
+          <label className="flex flex-col gap-xs">
             <span className="font-label text-label-sm text-on-surface-variant">Session name</span>
             <input
               placeholder="2025/2026"
@@ -203,6 +224,22 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
               }
               className={inputClass}
             />
+          </label>
+          <label className="flex flex-col gap-xs">
+            <span className="font-label text-label-sm text-on-surface-variant">Session type</span>
+            <select
+              value={sessionForm.type}
+              onChange={(event) =>
+                setSessionForm((current) => ({
+                  ...current,
+                  type: event.target.value as 'MAIN' | 'LESSON',
+                }))
+              }
+              className={inputClass}
+            >
+              <option value="MAIN">Main session</option>
+              <option value="LESSON">Lesson session</option>
+            </select>
           </label>
           <label className="flex flex-col gap-xs">
             <span className="font-label text-label-sm text-on-surface-variant">Starts</span>
@@ -225,6 +262,19 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
               }
               className={inputClass}
             />
+          </label>
+          <label className="flex items-center gap-sm sm:col-span-2">
+            <input
+              type="checkbox"
+              checked={sessionForm.feesEnabled}
+              onChange={(event) =>
+                setSessionForm((current) => ({ ...current, feesEnabled: event.target.checked }))
+              }
+              className="h-5 w-5 accent-primary"
+            />
+            <span className="font-body text-body-sm text-on-surface">
+              Enable Sessions &amp; School Fees for this session (fixed after creation)
+            </span>
           </label>
           <button
             type="submit"
@@ -288,6 +338,22 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
                   />
                 </label>
                 <label className="flex flex-col gap-xs">
+                  <span className="font-label text-label-sm text-on-surface-variant">Session type</span>
+                  <select
+                    value={editingSession.type}
+                    onChange={(event) =>
+                      setEditingSession({
+                        ...editingSession,
+                        type: event.target.value as 'MAIN' | 'LESSON',
+                      })
+                    }
+                    className={inputClass}
+                  >
+                    <option value="MAIN">Main session</option>
+                    <option value="LESSON">Lesson session</option>
+                  </select>
+                </label>
+                <label className="flex flex-col gap-xs">
                   <span className="font-label text-label-sm text-on-surface-variant">Starts</span>
                   <input
                     type="date"
@@ -330,9 +396,26 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
           ) : (
             <div className="flex flex-wrap items-start justify-between gap-md">
               <div>
-                <h3 className="font-title text-title-md text-on-surface">{session.name}</h3>
+                <div className="flex flex-wrap items-center gap-sm">
+                  <h3 className="font-title text-title-md text-on-surface">{session.name}</h3>
+                  <span className="rounded-full bg-surface-container-high px-sm py-[2px] font-label text-label-sm text-on-surface-variant">
+                    {session.type === 'LESSON' ? 'Lesson session' : 'Main session'}
+                  </span>
+                  <span
+                    className={`rounded-full px-sm py-[2px] font-label text-label-sm ${
+                      session.feesEnabled
+                        ? 'bg-success/10 text-success'
+                        : 'bg-surface-container-high text-on-surface-variant'
+                    }`}
+                  >
+                    {session.feesEnabled ? 'Fees enabled' : 'Fees disabled'}
+                  </span>
+                </div>
                 <p className="mt-xs font-body text-body-sm text-on-surface-variant">
                   {describeDateRange(session.startsAt, session.endsAt)}
+                  {session.feesEnabled
+                    ? ' · Sessions & School Fees setting is fixed after creation.'
+                    : ''}
                 </p>
               </div>
               <div className="flex flex-wrap gap-sm">
@@ -342,6 +425,7 @@ export function SessionsPanel({ schoolId }: { schoolId: string }) {
                     setEditingSession({
                       id: session.id,
                       name: session.name,
+                      type: session.type,
                       startsAt: toDateInputValue(session.startsAt),
                       endsAt: toDateInputValue(session.endsAt),
                     })

@@ -54,31 +54,31 @@ export function FeesOverviewPanel({ schoolId }: { schoolId: string }) {
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
         <h2 className="font-title text-title-lg text-on-surface">Fees overview</h2>
         <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Totals across all invoices for this school.
+          Totals across materialized student term fees and confirmed Remita payments.
         </p>
         <div className="mt-lg grid grid-cols-1 gap-md sm:grid-cols-3">
           <StatCard label="Total billed" value={formatNaira(totals.billed)} />
           <StatCard label="Collected" value={formatNaira(totals.collected)} />
           <StatCard label="Outstanding" value={formatNaira(totals.outstanding)} />
         </div>
-        <div className="mt-md grid grid-cols-2 gap-sm sm:grid-cols-4">
+        <div className="mt-md grid grid-cols-1 gap-sm sm:grid-cols-3">
           <div className="rounded-xl border border-outline-variant/60 p-sm">
-            <p className="font-label text-label-sm text-on-surface-variant">Unpaid invoices</p>
-            <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.UNPAID}</p>
+            <p className="font-label text-label-sm text-on-surface-variant">Unpaid</p>
+            <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.unpaid}</p>
           </div>
           <div className="rounded-xl border border-outline-variant/60 p-sm">
-            <p className="font-label text-label-sm text-on-surface-variant">Partial invoices</p>
-            <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.PARTIAL}</p>
+            <p className="font-label text-label-sm text-on-surface-variant">Paid</p>
+            <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.paid}</p>
           </div>
           <div className="rounded-xl border border-outline-variant/60 p-sm">
-            <p className="font-label text-label-sm text-on-surface-variant">Paid invoices</p>
-            <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.PAID}</p>
-          </div>
-          <div className="rounded-xl border border-outline-variant/60 p-sm">
-            <p className="font-label text-label-sm text-on-surface-variant">Total invoices</p>
+            <p className="font-label text-label-sm text-on-surface-variant">Total term fees</p>
             <p className="mt-[2px] font-title text-title-md text-on-surface">{counts.total}</p>
           </div>
         </div>
+        <p className="mt-md font-body text-body-sm text-on-surface-variant">
+          Student term fees are created lazily when you or a parent requests an RRR for a published
+          fee schedule.
+        </p>
       </section>
     </div>
   )

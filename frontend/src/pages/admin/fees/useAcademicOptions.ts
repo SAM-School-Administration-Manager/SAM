@@ -3,6 +3,15 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '../../../lib/api'
 import type { AcademicSession, ClassArm } from '../../../lib/types'
 
+export type FeeTermOption = {
+  id: string
+  label: string
+  isCurrent: boolean
+  sessionId: string
+  sessionName: string
+  feesEnabled: boolean
+}
+
 export function useAcademicOptions(schoolId: string) {
   const sessionsQuery = useQuery({
     queryKey: ['academic', 'sessions', schoolId],
@@ -14,21 +23,26 @@ export function useAcademicOptions(schoolId: string) {
     queryFn: () => apiFetch<{ classes: ClassArm[] }>(`/schools/${schoolId}/academic/classes`),
   })
 
-  const terms = useMemo(
+  const sessions = sessionsQuery.data?.sessions ?? []
+  const terms = useMemo<FeeTermOption[]>(
     () =>
-      (sessionsQuery.data?.sessions ?? []).flatMap((session) =>
+      sessions.flatMap((session) =>
         session.terms.map((term) => ({
           id: term.id,
           label: `${session.name} — ${term.name}`,
           isCurrent: term.isCurrent,
+          sessionId: session.id,
+          sessionName: session.name,
+          feesEnabled: session.feesEnabled,
         })),
       ),
-    [sessionsQuery.data],
+    [sessions],
   )
 
   const classes = classesQuery.data?.classes ?? []
 
   return {
+    sessions,
     terms,
     classes,
     sessionsQuery,

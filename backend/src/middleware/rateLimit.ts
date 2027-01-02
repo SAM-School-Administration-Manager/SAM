@@ -156,3 +156,20 @@ export const billingRateLimiter = createRateLimiter({
   keyPrefix: 'billing',
   keyFn: (req) => req.authUser?.id,
 })
+
+export const feeRequestRateLimiter = createRateLimiter({
+  windowMs: env.RATE_LIMIT_FEE_REQUEST_WINDOW_MS,
+  max: env.RATE_LIMIT_FEE_REQUEST_MAX,
+  keyPrefix: 'fee-request',
+  keyFn: (req) => {
+    const body = (req.body ?? {}) as Record<string, unknown>
+    const slug = typeof req.params.schoolSlug === 'string' ? req.params.schoolSlug : ''
+    const admissionNo =
+      typeof body.admissionNo === 'string' ? body.admissionNo.trim().toLowerCase() : ''
+    const ip = req.ip ?? req.socket.remoteAddress ?? 'unknown'
+    const digest = admissionNo
+      ? createHash('sha256').update(`${slug}:${admissionNo}`).digest('hex').slice(0, 24)
+      : 'no-admission'
+    return `${ip}:${digest}`
+  },
+})

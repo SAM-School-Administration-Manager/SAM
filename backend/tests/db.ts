@@ -2,18 +2,18 @@ import { PrismaClient, type SchoolModuleKey } from '@prisma/client'
 
 export const testPrisma = new PrismaClient()
 
-export type PaidTestModule = 'results' | 'fees' | 'announcements' | 'admissions'
+export type PaidTestModule = 'results' | 'sessionsFees' | 'announcements' | 'admissions'
 
 const PAID_TEST_MODULE_KEYS: Record<PaidTestModule, SchoolModuleKey> = {
   results: 'RESULTS',
-  fees: 'FEES',
+  sessionsFees: 'SESSIONS_FEES',
   announcements: 'ANNOUNCEMENTS',
   admissions: 'ADMISSIONS',
 }
 
 export const ALL_PAID_TEST_MODULES: PaidTestModule[] = [
   'results',
-  'fees',
+  'sessionsFees',
   'announcements',
   'admissions',
 ]

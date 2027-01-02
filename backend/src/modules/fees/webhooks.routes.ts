@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { handlePaystackWebhook } from './payments.service.js'
+import { handlePaystackWebhook } from '../billing/billing.webhook.js'
 
 export const webhooksRouter = Router()
 

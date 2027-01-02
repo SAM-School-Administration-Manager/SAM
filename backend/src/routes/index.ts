@@ -10,6 +10,7 @@ import { publicBillingRouter } from '../modules/billing/billing.public.routes.js
 import { platformRouter } from '../modules/billing/platform.routes.js'
 import { channelsRouter } from '../modules/channels/channels.routes.js'
 import { feesRouter } from '../modules/fees/fees.routes.js'
+import { publicFeesRouter } from '../modules/fees/fees.public.routes.js'
 import { paymentsRouter } from '../modules/fees/payments.routes.js'
 import { webhooksRouter } from '../modules/fees/webhooks.routes.js'
 import { notificationPreferencesRouter } from '../modules/notifications/preferences.routes.js'
@@ -35,7 +36,13 @@ apiRouter.use('/channels', channelsRouter)
 apiRouter.use('/invites', invitesRouter)
 apiRouter.use('/payments', paymentsRouter)
 apiRouter.use('/webhooks', webhooksRouter)
-apiRouter.use('/public', publicRouter, publicAdmissionsRouter, publicBillingRouter)
+apiRouter.use(
+  '/public',
+  publicRouter,
+  publicAdmissionsRouter,
+  publicBillingRouter,
+  publicFeesRouter,
+)
 apiRouter.use('/uploads', uploadsRouter)
 apiRouter.use('/notifications/preferences', notificationPreferencesRouter)
 apiRouter.use('/platform', platformAdminRouter)

@@ -1,17 +1,19 @@
 import { useState } from 'react'
 import { useAuth } from '../../lib/useAuth'
-import { FeeItemsPanel } from './fees/FeeItemsPanel'
+import { FeeSchedulesPanel } from './fees/FeeSchedulesPanel'
 import { FeesOverviewPanel } from './fees/FeesOverviewPanel'
-import { GenerateInvoicesPanel } from './fees/GenerateInvoicesPanel'
-import { InvoicesPanel } from './fees/InvoicesPanel'
+import { PaymentsPanel } from './fees/PaymentsPanel'
+import { RemitaSettingsPanel } from './fees/RemitaSettingsPanel'
+import { StudentFeesPanel } from './fees/StudentFeesPanel'
 
-type TabKey = 'overview' | 'invoices' | 'items' | 'generate'
+type TabKey = 'overview' | 'schedules' | 'student-fees' | 'payments' | 'remita'
 
 const TABS: Array<{ key: TabKey; label: string; hint: string }> = [
-  { key: 'overview', label: 'Overview', hint: 'Totals & outstanding' },
-  { key: 'invoices', label: 'Invoices', hint: 'Payments, receipts & export' },
-  { key: 'items', label: 'Fee items', hint: 'Fee schedule per term/class' },
-  { key: 'generate', label: 'Generate invoices', hint: 'Bulk billing for a term' },
+  { key: 'overview', label: 'Overview', hint: 'Billed, collected & outstanding' },
+  { key: 'schedules', label: 'Fee schedules', hint: 'Per term & class, publish lock' },
+  { key: 'student-fees', label: 'Student fees', hint: 'RRRs, sync & receipts' },
+  { key: 'payments', label: 'Payments', hint: 'Remita receipts & export' },
+  { key: 'remita', label: 'Remita settings', hint: 'School-owned merchant account' },
 ]
 
 export function FeesPage() {
@@ -25,17 +27,17 @@ export function FeesPage() {
       <div>
         <p className="font-label text-label-sm uppercase text-accent">Module</p>
         <h1 className="mt-xs font-headline text-headline-lg-mobile text-on-surface md:text-headline-md">
-          Fees
+          Sessions &amp; School Fees
         </h1>
         <p className="mt-xs font-body text-body-md text-on-surface-variant">
-          Set fee items, generate student invoices, record offline payments and collect online
-          payments via Paystack.
+          Manage session-scoped term fee schedules, publish fees per term, collect school-owned
+          Remita RRR payments and issue receipts.
         </p>
       </div>
 
       <div
         role="tablist"
-        aria-label="Fees sections"
+        aria-label="Sessions and school fees sections"
         className="flex flex-wrap gap-sm rounded-2xl border border-outline-variant/70 bg-surface p-sm shadow-sm shadow-primary/5"
       >
         {TABS.map((tab) => {
@@ -74,9 +76,10 @@ export function FeesPage() {
         aria-labelledby={`fees-tab-${activeTab}`}
       >
         {activeTab === 'overview' && <FeesOverviewPanel schoolId={activeSchool.id} />}
-        {activeTab === 'invoices' && <InvoicesPanel schoolId={activeSchool.id} />}
-        {activeTab === 'items' && <FeeItemsPanel schoolId={activeSchool.id} />}
-        {activeTab === 'generate' && <GenerateInvoicesPanel schoolId={activeSchool.id} />}
+        {activeTab === 'schedules' && <FeeSchedulesPanel schoolId={activeSchool.id} />}
+        {activeTab === 'student-fees' && <StudentFeesPanel schoolId={activeSchool.id} />}
+        {activeTab === 'payments' && <PaymentsPanel schoolId={activeSchool.id} />}
+        {activeTab === 'remita' && <RemitaSettingsPanel schoolId={activeSchool.id} />}
       </div>
     </div>
   )

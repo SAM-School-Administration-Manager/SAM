@@ -47,7 +47,7 @@ describe('Logic hardening', () => {
 
     const paidPaths = [
       `${base}/results/grading`,
-      `${base}/fees/items`,
+      `${base}/fees/schedules`,
       `${base}/announcements`,
       `${base}/admissions`,
     ]
@@ -96,11 +96,15 @@ describe('Logic hardening', () => {
       200,
     )
 
+    const hiddenSession = await testPrisma.academicSession.create({
+      data: { schoolId, name: '2025/2026', type: 'MAIN', feesEnabled: true },
+    })
     await testPrisma.announcement.create({
       data: {
         schoolId,
         authorId: admin.user.id,
         scope: 'SCHOOL',
+        sessionId: hiddenSession.id,
         status: 'PUBLISHED',
         isPublic: true,
         title: 'Hidden Notice',
@@ -115,7 +119,7 @@ describe('Logic hardening', () => {
     expect(publicNews.body.announcements).toEqual([])
 
     // Granting the announcement module exposes the retained notice; revoking hides it again.
-    await grantTestModules(schoolId, 'announcements')
+    await grantTestModules(schoolId, ['announcements', 'sessionsFees'])
     const publicNewsAfterGrant = await request(app).get(
       `/api/public/sites/${admin.activeSchool.slug}/announcements`,
     )
@@ -152,12 +156,12 @@ describe('Logic hardening', () => {
     const classRes = await request(app)
       .post(`${base}/classes`)
       .set(auth(admin.accessToken))
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId: session.body.id, level: 'JSS 1', arm: 'A' })
     expect(classRes.status).toBe(201)
     const subject = await request(app)
       .post(`${base}/subjects`)
       .set(auth(admin.accessToken))
-      .send({ name: 'Mathematics' })
+      .send({ sessionId: session.body.id, name: 'Mathematics' })
     expect(subject.status).toBe(201)
 
     const passwordHash = await hashPassword(PASSWORD)
@@ -169,27 +173,59 @@ describe('Logic hardening', () => {
         schoolId,
         userId: studentUser.id,
         admissionNo: 'ADM-001',
-        classArmId: classRes.body.id,
+        phone: '+2348012345678',
+        enrollments: {
+          create: {
+            schoolId,
+            sessionId: session.body.id,
+            classArmId: classRes.body.id,
+          },
+        },
       },
     })
-    const invoice = await testPrisma.invoice.create({
+    const schedule = await testPrisma.termFeeSchedule.create({
+      data: {
+        schoolId,
+        termId: term.body.id,
+        classArmId: classRes.body.id,
+        amount: 10000,
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
+    })
+    const termFee = await testPrisma.studentTermFee.create({
       data: {
         schoolId,
         studentId: student.id,
         termId: term.body.id,
-        total: 10000,
-        status: 'PAID',
+        classArmId: classRes.body.id,
+        scheduleId: schedule.id,
+        amount: 10000,
       },
     })
-    await testPrisma.payment.create({
+    const rrr = await testPrisma.feeRrr.create({
       data: {
         schoolId,
-        invoiceId: invoice.id,
         studentId: student.id,
+        studentTermFeeId: termFee.id,
+        rrr: 'RRR-001',
+        orderId: 'ORD-001',
         amount: 10000,
-        method: 'CASH',
-        providerRef: 'MANUAL-1',
+        status: 'PAID',
+        slipToken: 'slip-token-001',
+        paidAt: new Date(),
+      },
+    })
+    const payment = await testPrisma.feePayment.create({
+      data: {
+        schoolId,
+        studentId: student.id,
+        studentTermFeeId: termFee.id,
+        feeRrrId: rrr.id,
+        rrr: rrr.rrr,
+        amount: 10000,
         status: 'SUCCESS',
+        receiptNo: 'RCP-001',
         paidAt: new Date(),
       },
     })
@@ -210,8 +246,8 @@ describe('Logic hardening', () => {
       .set(auth(admin.accessToken))
     expect(deleteTerm.status).toBe(409)
     expect(deleteTerm.body.error.code).toBe('TERM_IN_USE')
-    expect(await testPrisma.invoice.count({ where: { id: invoice.id } })).toBe(1)
-    expect(await testPrisma.payment.count({ where: { invoiceId: invoice.id } })).toBe(1)
+    expect(await testPrisma.termFeeSchedule.count({ where: { id: schedule.id } })).toBe(1)
+    expect(await testPrisma.feePayment.count({ where: { id: payment.id } })).toBe(1)
 
     const deleteSession = await request(app)
       .delete(`${base}/sessions/${session.body.id}`)
@@ -225,9 +261,9 @@ describe('Logic hardening', () => {
       .set(auth(admin.accessToken))
     expect(deleteClass.status).toBe(409)
     expect(deleteClass.body.error.code).toBe('CLASS_IN_USE')
-    expect(await testPrisma.studentProfile.count({ where: { classArmId: classRes.body.id } })).toBe(
-      1,
-    )
+    expect(
+      await testPrisma.studentEnrollment.count({ where: { classArmId: classRes.body.id } }),
+    ).toBe(1)
 
     const deleteSubject = await request(app)
       .delete(`${base}/subjects/${subject.body.id}`)
@@ -241,14 +277,21 @@ describe('Logic hardening', () => {
     const admin = await signup()
     const schoolId = admin.activeSchool.id
     const base = `/api/schools/${schoolId}`
+    const sessionRes = await request(app)
+      .post(`${base}/academic/sessions`)
+      .set(auth(admin.accessToken))
+      .send({ name: '2026/2027' })
+    expect(sessionRes.status).toBe(201)
     const classRes = await request(app)
       .post(`${base}/academic/classes`)
       .set(auth(admin.accessToken))
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId: sessionRes.body.id, level: 'JSS 1', arm: 'A' })
+    expect(classRes.status).toBe(201)
     const subject = await request(app)
       .post(`${base}/academic/subjects`)
       .set(auth(admin.accessToken))
-      .send({ name: 'Mathematics' })
+      .send({ sessionId: sessionRes.body.id, name: 'Mathematics' })
+    expect(subject.status).toBe(201)
 
     const periods = await timetableService.replacePeriods(schoolId, admin.user.id, {
       periods: [

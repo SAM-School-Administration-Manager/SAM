@@ -78,10 +78,17 @@ export function BroadsheetPanel({ schoolId }: { schoolId: string }) {
           id: term.id,
           label: `${session.name} — ${term.name}`,
           isCurrent: term.isCurrent,
+          sessionId: session.id,
         })),
       ),
     [sessionsQuery.data],
   )
+  const selectedTerm = terms.find((term) => term.id === selectedTermId) ?? null
+  const availableClasses = useMemo(() => {
+    const all = classesQuery.data?.classes ?? []
+    if (!selectedTerm?.sessionId) return all
+    return all.filter((classArm) => !classArm.sessionId || classArm.sessionId === selectedTerm.sessionId)
+  }, [classesQuery.data, selectedTerm?.sessionId])
 
   useEffect(() => {
     if (!selectedTermId && terms.length > 0) {
@@ -91,11 +98,11 @@ export function BroadsheetPanel({ schoolId }: { schoolId: string }) {
   }, [terms, selectedTermId])
 
   useEffect(() => {
-    const classes = classesQuery.data?.classes ?? []
-    if (!selectedClassId && classes.length > 0) {
-      setSelectedClassId(classes[0]!.id)
+    if (availableClasses.length === 0) return
+    if (!availableClasses.some((classArm) => classArm.id === selectedClassId)) {
+      setSelectedClassId(availableClasses[0]!.id)
     }
-  }, [classesQuery.data, selectedClassId])
+  }, [availableClasses, selectedClassId])
 
   const broadsheetQuery = useQuery({
     queryKey: ['results-broadsheet', schoolId, selectedClassId, selectedTermId],
@@ -398,7 +405,7 @@ export function BroadsheetPanel({ schoolId }: { schoolId: string }) {
               className={inputClass}
             >
               <option value="">Select a class</option>
-              {(classesQuery.data?.classes ?? []).map((classArm) => (
+              {availableClasses.map((classArm) => (
                 <option key={classArm.id} value={classArm.id}>
                   {classArm.arm ? `${classArm.level} ${classArm.arm}` : classArm.level}
                 </option>

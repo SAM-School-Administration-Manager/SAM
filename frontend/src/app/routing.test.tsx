@@ -300,9 +300,9 @@ describe('frontend routes and guards', () => {
           note: 'Pilot',
         },
         {
-          key: 'fees',
-          name: 'Fees',
-          description: 'Fee schedules, student invoices and online collection.',
+          key: 'sessionsFees',
+          name: 'Sessions & School Fees',
+          description: 'Session-scoped enrollment, term fee schedules and Remita fee collection.',
           enabled: false,
           status: 'INACTIVE',
           source: null,
@@ -363,7 +363,7 @@ describe('frontend routes and guards', () => {
     expect(await screen.findByRole('heading', { name: 'Modules', level: 1 })).toBeInTheDocument()
     expect(await screen.findByText('Always active')).toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Results' })).toBeInTheDocument()
-    expect(screen.getByRole('article', { name: 'Fees' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Sessions & School Fees' })).toBeInTheDocument()
     expect(screen.getByText(/Contact SAM to arrange activation\./i)).toBeInTheDocument()
     const nav = screen.getByRole('navigation', { name: 'Admin navigation' })
     expect(within(nav).getByRole('link', { name: 'Results' })).toHaveAttribute(
@@ -495,6 +495,8 @@ describe('frontend routes and guards', () => {
     )
     expect(JSON.parse(post!.body!)).toEqual({
       name: '2025/2026',
+      type: 'MAIN',
+      feesEnabled: true,
       startsAt: '2025-09-01',
       endsAt: '2026-07-31',
     })
@@ -794,6 +796,21 @@ describe('frontend routes and guards', () => {
           return jsonResponse({ accessToken: 'access-1', refreshToken: 'refresh-2' })
         }
         if (url.endsWith('/auth/me')) return jsonResponse(mePayload)
+        if (url.endsWith('/schools/school-1/academic/sessions') && method === 'GET') {
+          return jsonResponse({
+            sessions: [
+              {
+                id: 'sess-1',
+                name: '2026/2027',
+                type: 'MAIN',
+                feesEnabled: true,
+                startsAt: null,
+                endsAt: null,
+                terms: [],
+              },
+            ],
+          })
+        }
         if (url.endsWith('/schools/school-1/academic/classes') && method === 'GET') {
           return jsonResponse({ classes: [classArm] })
         }
@@ -825,6 +842,7 @@ describe('frontend routes and guards', () => {
                 className: 'JSS 1 A',
                 classArmId: 'class-1',
                 classLabel: 'JSS 1 A',
+                email: 'bola@example.com',
                 phone: '08022222222',
                 gender: 'Male',
                 dateOfBirth: '2011-01-02',
@@ -905,6 +923,7 @@ describe('frontend routes and guards', () => {
         request.url.endsWith('/schools/school-1/students/import/commit'),
     )
     expect(commitCall?.body).toEqual({
+      sessionId: 'sess-1',
       fileName: 'students.xlsx',
       passwordFields: ['admissionNo', 'fullName'],
       rows: [
@@ -913,6 +932,7 @@ describe('frontend routes and guards', () => {
           admissionNo: 'ADM002',
           fullName: 'Bola Student',
           className: 'JSS 1 A',
+          email: 'bola@example.com',
           phone: '08022222222',
           gender: 'Male',
           dateOfBirth: '2011-01-02',

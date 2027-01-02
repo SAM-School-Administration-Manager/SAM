@@ -29,7 +29,7 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
   })
   expect(res.status).toBe(201)
   const admin = res.body as AdminSession
-  await grantTestModules(admin.activeSchool.id, ['results', 'fees'])
+  await grantTestModules(admin.activeSchool.id, ['results', 'sessionsFees'])
   return admin
 }
 
@@ -50,34 +50,48 @@ function binaryParser(
   res.on('end', () => callback(null, Buffer.concat(chunks)))
 }
 
-async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+async function createSession(admin: AdminSession, name = '2026/2027') {
   const res = await request(app)
-    .post(`${base(admin)}/academic/classes`)
-    .set(auth(admin.accessToken))
-    .send({ level, arm })
-  expect(res.status).toBe(201)
-  return res.body as { id: string; level: string; arm: string }
-}
-
-async function createSubject(admin: AdminSession, name = 'Mathematics') {
-  const res = await request(app)
-    .post(`${base(admin)}/academic/subjects`)
+    .post(`${base(admin)}/academic/sessions`)
     .set(auth(admin.accessToken))
     .send({ name })
   expect(res.status).toBe(201)
   return res.body as { id: string; name: string }
 }
 
-async function createTerm(admin: AdminSession, name = 'First Term', isCurrent = true) {
-  const session = await request(app)
-    .post(`${base(admin)}/academic/sessions`)
+async function createClass(
+  admin: AdminSession,
+  sessionId: string,
+  level = 'JSS 1',
+  arm = 'A',
+) {
+  const res = await request(app)
+    .post(`${base(admin)}/academic/classes`)
     .set(auth(admin.accessToken))
-    .send({ name: '2026/2027' })
-  expect(session.status).toBe(201)
+    .send({ sessionId, level, arm })
+  expect(res.status).toBe(201)
+  return res.body as { id: string; level: string; arm: string }
+}
+
+async function createSubject(admin: AdminSession, sessionId: string, name = 'Mathematics') {
+  const res = await request(app)
+    .post(`${base(admin)}/academic/subjects`)
+    .set(auth(admin.accessToken))
+    .send({ sessionId, name })
+  expect(res.status).toBe(201)
+  return res.body as { id: string; name: string }
+}
+
+async function createTerm(
+  admin: AdminSession,
+  sessionId: string,
+  name = 'First Term',
+  isCurrent = true,
+) {
   const term = await request(app)
     .post(`${base(admin)}/academic/terms`)
     .set(auth(admin.accessToken))
-    .send({ sessionId: session.body.id, name, isCurrent })
+    .send({ sessionId, name, isCurrent })
   expect(term.status).toBe(201)
   return term.body as { id: string; name: string; sessionId: string }
 }
@@ -130,12 +144,22 @@ async function addStudent(
   await testPrisma.membership.create({
     data: { userId: user.id, schoolId: admin.activeSchool.id, role: 'STUDENT' },
   })
+  const classArm = await testPrisma.classArm.findUniqueOrThrow({
+    where: { id: options.classArmId },
+  })
   const profile = await testPrisma.studentProfile.create({
     data: {
       schoolId: admin.activeSchool.id,
       userId: user.id,
       admissionNo: options.admissionNo,
-      classArmId: options.classArmId,
+      phone: `+2348010${String(studentCounter).padStart(6, '0')}`,
+      enrollments: {
+        create: {
+          schoolId: admin.activeSchool.id,
+          sessionId: classArm.sessionId,
+          classArmId: options.classArmId,
+        },
+      },
     },
   })
   const channel = await testPrisma.announcementChannel.create({
@@ -190,9 +214,10 @@ async function putComponents(
 }
 
 async function setupCore(admin: AdminSession) {
-  const classArm = await createClass(admin)
-  const subject = await createSubject(admin, 'Mathematics')
-  const term = await createTerm(admin)
+  const session = await createSession(admin)
+  const classArm = await createClass(admin, session.id)
+  const subject = await createSubject(admin, session.id, 'Mathematics')
+  const term = await createTerm(admin, session.id)
   expect((await putGrading(admin)).status).toBe(200)
   const componentsRes = await putComponents(admin)
   expect(componentsRes.status).toBe(200)
@@ -203,7 +228,7 @@ async function setupCore(admin: AdminSession) {
   }>
   const ca = components.find((component) => component.name === 'CA')!
   const exam = components.find((component) => component.name === 'Exam')!
-  return { classArm, subject, term, ca, exam }
+  return { session, classArm, subject, term, ca, exam }
 }
 
 function saveScores(
@@ -347,7 +372,7 @@ describe('results processing and result checker (Phase 3)', () => {
   describe('score entry, validation, teacher scope and admin override audit', () => {
     it('validates score bounds 0..max, student class membership and component ownership', async () => {
       const admin = await createAdmin()
-      const { classArm, subject, term, ca, exam } = await setupCore(admin)
+      const { session, classArm, subject, term, ca, exam } = await setupCore(admin)
       const student = await addStudent(admin, {
         admissionNo: 'ADM001',
         name: 'Ada Student',
@@ -381,7 +406,7 @@ describe('results processing and result checker (Phase 3)', () => {
       })
       expect(zeroAndMax.status).toBe(200)
 
-      const otherClass = await createClass(admin, 'JSS 2', 'A')
+      const otherClass = await createClass(admin, session.id, 'JSS 2', 'A')
       const otherStudent = await addStudent(admin, {
         admissionNo: 'ADM002',
         name: 'Other Student',
@@ -396,9 +421,10 @@ describe('results processing and result checker (Phase 3)', () => {
       expect(wrongClass.status).toBe(400)
 
       const otherSchool = await createAdmin('other@example.com', 'Other School')
-      const otherClassB = await createClass(otherSchool, 'SSS 1', 'A')
-      const otherSubjectB = await createSubject(otherSchool, 'Biology')
-      const otherTermB = await createTerm(otherSchool)
+      const otherSessionB = await createSession(otherSchool)
+      const otherClassB = await createClass(otherSchool, otherSessionB.id, 'SSS 1', 'A')
+      const otherSubjectB = await createSubject(otherSchool, otherSessionB.id, 'Biology')
+      const otherTermB = await createTerm(otherSchool, otherSessionB.id)
       const otherSchoolComponent = await putComponents(otherSchool)
       const foreignComponentId = otherSchoolComponent.body.components[0].id
       const badComponent = await saveScores(admin, admin.accessToken, {
@@ -420,8 +446,8 @@ describe('results processing and result checker (Phase 3)', () => {
 
     it('limits teachers to assigned class+subject and audits admin overrides', async () => {
       const admin = await createAdmin()
-      const { classArm, subject, term, ca } = await setupCore(admin)
-      const english = await createSubject(admin, 'English')
+      const { session, classArm, subject, term, ca } = await setupCore(admin)
+      const english = await createSubject(admin, session.id, 'English')
       const teacher = await addStaff(admin)
       await assignTeacher(admin, teacher.userId, classArm.id, subject.id)
       const student = await addStudent(admin, {
@@ -504,8 +530,8 @@ describe('results processing and result checker (Phase 3)', () => {
   describe('processing math, ranking, publication and immutability', () => {
     async function setupFourStudents() {
       const admin = await createAdmin()
-      const { classArm, subject, term, ca, exam } = await setupCore(admin)
-      const english = await createSubject(admin, 'English')
+      const { session, classArm, subject, term, ca, exam } = await setupCore(admin)
+      const english = await createSubject(admin, session.id, 'English')
 
       // Include class subject mappings so broadsheet shows both subjects.
       await testPrisma.classSubject.createMany({
@@ -552,7 +578,7 @@ describe('results processing and result checker (Phase 3)', () => {
         expect(res.status).toBe(200)
       }
 
-      return { admin, classArm, subject, english, term, ca, exam, s1, s2, s3, s4 }
+      return { admin, session, classArm, subject, english, term, ca, exam, s1, s2, s3, s4 }
     }
 
     it('computes grades at band boundaries, totals, averages and standard competition ranking', async () => {
@@ -640,8 +666,9 @@ describe('results processing and result checker (Phase 3)', () => {
 
     it('requires configuration before processing', async () => {
       const admin = await createAdmin()
-      const classArm = await createClass(admin)
-      const term = await createTerm(admin)
+      const session = await createSession(admin)
+      const classArm = await createClass(admin, session.id)
+      const term = await createTerm(admin, session.id)
 
       const noGrading = await request(app)
         .post(`${base(admin)}/results/process`)
@@ -875,7 +902,7 @@ describe('results processing and result checker (Phase 3)', () => {
       expect(studentCard.status).toBe(404)
     })
 
-    it('enforces fee gating server-side per term using real invoices and toggle', async () => {
+    it('enforces fee gating server-side per term using published term fees and toggle', async () => {
       const { admin, classArm, subject, term, ca, exam, s1 } = await setupFourStudents()
       const classTerm = { classArmId: classArm.id, termId: term.id }
       expect(
@@ -887,26 +914,24 @@ describe('results processing and result checker (Phase 3)', () => {
         ).status,
       ).toBe(200)
 
-      const feeItem = await request(app)
-        .post(`${base(admin)}/fees/items`)
+      const schedule = await request(app)
+        .post(`${base(admin)}/fees/schedules`)
         .set(auth(admin.accessToken))
-        .send({ name: 'Tuition', amount: 12500, termId: term.id })
-      expect(feeItem.status).toBe(201)
+        .send({ termId: term.id, classArmId: classArm.id, amount: 12500 })
+      expect(schedule.status).toBe(201)
+      const publishedFees = await request(app)
+        .post(`${base(admin)}/fees/terms/${term.id}/publish`)
+        .set(auth(admin.accessToken))
+      expect(publishedFees.status).toBe(200)
+      expect(publishedFees.body.publishedCount).toBe(1)
 
-      const generated = await request(app)
-        .post(`${base(admin)}/fees/invoices/generate`)
+      // Materialize the student's term fee and RRR.
+      const requested = await request(app)
+        .post(`${base(admin)}/fees/student-fees/${s1.profileId}/terms/${term.id}/rrr`)
         .set(auth(admin.accessToken))
-        .send(classTerm)
-      expect(generated.status).toBe(201)
-      expect(generated.body.created).toBe(4)
-
-      const invoices = await request(app)
-        .get(`${base(admin)}/fees/invoices`)
-        .query({ termId: term.id, search: 'ADM101' })
-        .set(auth(admin.accessToken))
-      expect(invoices.status).toBe(200)
-      const invoice = invoices.body.invoices[0] as { id: string; total: number }
-      expect(invoice.total).toBe(12500)
+      expect(requested.status).toBe(200)
+      expect(requested.body.termFee).toMatchObject({ amount: 12500, status: 'UNPAID' })
+      const rrrId = requested.body.rrr.id as string
 
       // Default off: student can view even with an outstanding balance.
       const ungated = await request(app)
@@ -936,20 +961,8 @@ describe('results processing and result checker (Phase 3)', () => {
       expect(termsWhileBlocked.status).toBe(200)
       expect(termsWhileBlocked.body.terms).toHaveLength(1)
 
-      // Partial payment reduces the outstanding balance but still blocks access.
-      const partial = await request(app)
-        .post(`${base(admin)}/fees/invoices/${invoice.id}/payments`)
-        .set(auth(admin.accessToken))
-        .send({ amount: 5000, method: 'CASH' })
-      expect(partial.status).toBe(201)
-      const stillBlocked = await request(app)
-        .get(`${base(admin)}/results/me/${term.id}`)
-        .set(auth(s1.token))
-      expect(stillBlocked.status).toBe(403)
-      expect(stillBlocked.body.error.details).toEqual({ balance: 7500 })
-
       // Gating checks the term of the result only: an unpaid term A does not
-      // block a published result in term B (which has no outstanding invoice).
+      // block a published result in term B (which has no term fee yet).
       const secondTerm = await request(app)
         .post(`${base(admin)}/academic/terms`)
         .set(auth(admin.accessToken))
@@ -976,12 +989,11 @@ describe('results processing and result checker (Phase 3)', () => {
         .set(auth(s1.token))
       expect(termBAllowed.status).toBe(200)
 
-      // Clear term A's balance: access is allowed.
-      const finalPayment = await request(app)
-        .post(`${base(admin)}/fees/invoices/${invoice.id}/payments`)
+      // Settle term A's RRR in full: access is allowed.
+      const paid = await request(app)
+        .post(`${base(admin)}/fees/rrrs/${rrrId}/mock-pay`)
         .set(auth(admin.accessToken))
-        .send({ amount: 7500, method: 'TRANSFER', reference: 'BANK-001' })
-      expect(finalPayment.status).toBe(201)
+      expect(paid.status).toBe(200)
       const allowed = await request(app)
         .get(`${base(admin)}/results/me/${term.id}`)
         .set(auth(s1.token))
@@ -1010,9 +1022,10 @@ describe('results processing and result checker (Phase 3)', () => {
       const adminA = await createAdmin('admina@example.com', 'School A')
       const adminB = await createAdmin('adminb@example.com', 'School B')
 
-      const classA = await createClass(adminA)
-      const subjectA = await createSubject(adminA, 'History')
-      const termA = await createTerm(adminA)
+      const sessionA = await createSession(adminA)
+      const classA = await createClass(adminA, sessionA.id)
+      const subjectA = await createSubject(adminA, sessionA.id, 'History')
+      const termA = await createTerm(adminA, sessionA.id)
       expect((await putGrading(adminA)).status).toBe(200)
       const componentsA = await putComponents(adminA)
       expect(componentsA.status).toBe(200)

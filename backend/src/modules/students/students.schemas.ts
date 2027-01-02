@@ -11,11 +11,19 @@ export const passwordFieldsSchema = z
 
 export type PasswordFieldsInput = z.infer<typeof passwordFieldsSchema>
 
+const emailSchema = z
+  .string()
+  .trim()
+  .min(1, 'Email is required')
+  .toLowerCase()
+  .pipe(z.email('Enter a valid email address'))
+
 export const importRowSchema = z.object({
   rowNumber: z.number().int().positive().optional(),
   admissionNo: z.string().trim().max(60, 'Admission number is too long'),
   fullName: z.string().trim().max(120, 'Full name is too long'),
   className: z.string().trim().max(80, 'Class is too long'),
+  email: z.string().trim().max(160, 'Email is too long').optional().default(''),
   phone: z.string().trim().max(40).optional().default(''),
   gender: z.string().trim().max(20).optional().default(''),
   dateOfBirth: z.string().trim().max(40).optional().default(''),
@@ -26,6 +34,7 @@ export const importRowSchema = z.object({
 export type ImportRowInput = z.infer<typeof importRowSchema>
 
 export const commitImportSchema = z.object({
+  sessionId: z.string().trim().min(1, 'Select a session for this import'),
   fileName: z.string().trim().max(255).optional(),
   passwordFields: passwordFieldsSchema,
   rows: z.array(importRowSchema).min(1, 'Add at least one student row').max(2000),
@@ -35,6 +44,7 @@ export type CommitImportInput = z.infer<typeof commitImportSchema>
 
 export const studentListQuerySchema = z.object({
   search: z.string().trim().max(80).optional(),
+  sessionId: z.string().trim().min(1).optional(),
   classArmId: z.string().trim().min(1).optional(),
   status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
 })
@@ -55,8 +65,13 @@ export const createStudentSchema = z.object({
     .trim()
     .min(2, 'Full name must be at least 2 characters')
     .max(120, 'Full name is too long'),
-  classArmId: z.string().trim().min(1).nullable().optional(),
-  phone: optionalString(40, 'Phone number'),
+  classArmId: z.string().trim().min(1, 'Class arm is required'),
+  email: emailSchema,
+  phone: z
+    .string()
+    .trim()
+    .min(1, 'Phone number is required')
+    .max(40, 'Phone number is too long'),
   gender: optionalString(20, 'Gender'),
   dateOfBirth: optionalString(40, 'Date of birth'),
   guardianName: optionalString(120, 'Guardian name'),
@@ -80,8 +95,13 @@ export const updateStudentSchema = z
       .min(2, 'Full name must be at least 2 characters')
       .max(120, 'Full name is too long')
       .optional(),
-    classArmId: z.string().trim().min(1).nullable().optional(),
-    phone: optionalString(40, 'Phone number'),
+    email: emailSchema.optional(),
+    phone: z
+      .string()
+      .trim()
+      .min(1, 'Phone number is required')
+      .max(40, 'Phone number is too long')
+      .optional(),
     gender: optionalString(20, 'Gender'),
     dateOfBirth: optionalString(40, 'Date of birth'),
     guardianName: optionalString(120, 'Guardian name'),
@@ -95,6 +115,13 @@ export const updateStudentSchema = z
 
 export type UpdateStudentInput = z.infer<typeof updateStudentSchema>
 
+export const enrollStudentSchema = z.object({
+  sessionId: z.string().trim().min(1, 'Session is required'),
+  classArmId: z.string().trim().min(1, 'Class arm is required'),
+})
+
+export type EnrollStudentInput = z.infer<typeof enrollStudentSchema>
+
 export const updateStudentStatusSchema = z.object({
   status: z.enum(['ACTIVE', 'INACTIVE']),
 })
@@ -103,6 +130,7 @@ export type UpdateStudentStatusInput = z.infer<typeof updateStudentStatusSchema>
 
 export const credentialsQuerySchema = z.object({
   jobId: z.string().trim().min(1).optional(),
+  sessionId: z.string().trim().min(1).optional(),
 })
 
 export type CredentialsQuery = z.infer<typeof credentialsQuerySchema>

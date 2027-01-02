@@ -50,30 +50,6 @@ export const updateSchoolSchema = z
         secondaryColor: colorSchema.optional(),
         mgtEmails: z.array(emailSchema).max(10, 'Add at most 10 MGT emails').optional(),
         resultsFeeGating: z.boolean().optional(),
-        paystackSubaccountCode: z
-          .string()
-          .trim()
-          .max(100, 'Subaccount code is too long')
-          .refine(
-            (value) => value === '' || /^[A-Za-z0-9_-]+$/.test(value),
-            'Subaccount code may only contain letters, numbers, underscores and hyphens',
-          )
-          .optional(),
-        paystackSubaccountName: z
-          .string()
-          .trim()
-          .max(120, 'Subaccount name is too long')
-          .optional(),
-        paystackBankName: z.string().trim().max(120, 'Bank name is too long').optional(),
-        paystackAccountNumber: z
-          .string()
-          .trim()
-          .max(30, 'Account number is too long')
-          .refine(
-            (value) => value === '' || /^[0-9+\-\s]+$/.test(value),
-            'Account number contains invalid characters',
-          )
-          .optional(),
       })
       .partial()
       .optional(),

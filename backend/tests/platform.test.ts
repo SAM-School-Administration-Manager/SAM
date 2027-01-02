@@ -15,7 +15,7 @@ type AdminSession = {
     slug: string
     modules: {
       results: boolean
-      fees: boolean
+      sessionsFees: boolean
       announcements: boolean
       admissions: boolean
       timetable: boolean
@@ -28,7 +28,7 @@ type AdminSession = {
 
 const BASELINE_MODULES = {
   results: false,
-  fees: false,
+  sessionsFees: false,
   announcements: false,
   admissions: false,
   timetable: false,
@@ -121,6 +121,11 @@ describe('Phase 8 — platform super-admin', () => {
     expect(selfEnable.body.error.code).toBe('VALIDATION_ERROR')
 
     const endsAt = new Date(Date.now() + 30 * DAY_MS).toISOString()
+    const sessionsFeesGrant = await request(app)
+      .post(`/api/platform/schools/${schoolId}/modules/grant`)
+      .set(auth(platform.token))
+      .send({ moduleKey: 'sessionsFees', endsAt, reason: 'Pilot' })
+    expect(sessionsFeesGrant.status).toBe(200)
     const granted = await request(app)
       .post(`/api/platform/schools/${schoolId}/modules/grant`)
       .set(auth(platform.token))
@@ -137,7 +142,11 @@ describe('Phase 8 — platform super-admin', () => {
       revokedAt: null,
       note: 'Pilot',
     })
-    expect(granted.body.modules.find((module: { key: string }) => module.key === 'fees')).toMatchObject({
+    expect(granted.body.modules.find((module: { key: string }) => module.key === 'sessionsFees')).toMatchObject({
+      enabled: true,
+      status: 'ACTIVE',
+    })
+    expect(granted.body.modules.find((module: { key: string }) => module.key === 'admissions')).toMatchObject({
       enabled: false,
       status: 'INACTIVE',
     })
@@ -145,7 +154,7 @@ describe('Phase 8 — platform super-admin', () => {
     const schoolAfterGrant = await request(app).get(base).set(auth(admin.accessToken))
     expect(schoolAfterGrant.body.modules).toMatchObject({
       results: true,
-      fees: false,
+      sessionsFees: true,
       website: true,
     })
     const meAfterGrant = await request(app).get('/api/auth/me').set(auth(admin.accessToken))
@@ -160,13 +169,22 @@ describe('Phase 8 — platform super-admin', () => {
     expect(
       (await request(app).get(`${base}/results/grading`).set(auth(admin.accessToken))).status,
     ).toBe(200)
-    const feesDisabled = await request(app).get(`${base}/fees/items`).set(auth(admin.accessToken))
-    expect(feesDisabled.status).toBe(403)
-    expect(feesDisabled.body.error.code).toBe('MODULE_DISABLED')
+    const feesEnabled = await request(app)
+      .get(`${base}/fees/schedules`)
+      .set(auth(admin.accessToken))
+    expect(feesEnabled.status).toBe(200)
+    const admissionsDisabled = await request(app)
+      .get(`${base}/admissions`)
+      .set(auth(admin.accessToken))
+    expect(admissionsDisabled.status).toBe(403)
+    expect(admissionsDisabled.body.error.code).toBe('MODULE_DISABLED')
 
-    const grantAudit = await testPrisma.auditLog.findFirst({
+    const grantAudits = await testPrisma.auditLog.findMany({
       where: { schoolId, action: 'platform.module_granted' },
     })
+    const grantAudit = grantAudits.find(
+      (entry) => (entry.metadata as { moduleKey?: string } | null)?.moduleKey === 'results',
+    )
     expect(grantAudit).toMatchObject({
       actorUserId: platform.id,
       targetType: 'SchoolModule',
@@ -213,7 +231,7 @@ describe('Phase 8 — platform super-admin', () => {
     const pastGrant = await request(app)
       .post(`/api/platform/schools/${schoolId}/modules/grant`)
       .set(auth(platform.token))
-      .send({ moduleKey: 'fees', endsAt: new Date(Date.now() - DAY_MS).toISOString() })
+      .send({ moduleKey: 'sessionsFees', endsAt: new Date(Date.now() - DAY_MS).toISOString() })
     expect(pastGrant.status).toBe(400)
     expect(pastGrant.body.error.code).toBe('VALIDATION_ERROR')
 
@@ -221,21 +239,21 @@ describe('Phase 8 — platform super-admin', () => {
     const feeGrant = await request(app)
       .post(`/api/platform/schools/${schoolId}/modules/grant`)
       .set(auth(platform.token))
-      .send({ moduleKey: 'fees', endsAt: new Date(Date.now() + 10 * DAY_MS).toISOString() })
+      .send({ moduleKey: 'sessionsFees', endsAt: new Date(Date.now() + 10 * DAY_MS).toISOString() })
     expect(feeGrant.status).toBe(200)
     await testPrisma.schoolModule.update({
-      where: { schoolId_moduleKey: { schoolId, moduleKey: 'FEES' } },
+      where: { schoolId_moduleKey: { schoolId, moduleKey: 'SESSIONS_FEES' } },
       data: { endsAt: new Date(Date.now() - DAY_MS) },
     })
     const expiredOverview = await request(app)
       .get(`${base}/modules`)
       .set(auth(admin.accessToken))
-    expect(expiredOverview.body.modules.find((module: { key: string }) => module.key === 'fees')).toMatchObject({
+    expect(expiredOverview.body.modules.find((module: { key: string }) => module.key === 'sessionsFees')).toMatchObject({
       enabled: false,
       status: 'EXPIRED',
     })
     const schoolAfterExpiry = await request(app).get(base).set(auth(admin.accessToken))
-    expect(schoolAfterExpiry.body.modules.fees).toBe(false)
+    expect(schoolAfterExpiry.body.modules.sessionsFees).toBe(false)
 
     const detail = await request(app)
       .get(`/api/platform/schools/${schoolId}`)
@@ -244,7 +262,7 @@ describe('Phase 8 — platform super-admin', () => {
     expect(detail.body.school.moduleAccess.modules).toHaveLength(4)
     expect(
       detail.body.school.moduleAccess.modules.find(
-        (module: { key: string }) => module.key === 'fees',
+        (module: { key: string }) => module.key === 'sessionsFees',
       ),
     ).toMatchObject({ enabled: false, status: 'EXPIRED' })
   })
@@ -406,6 +424,7 @@ describe('Phase 8 — platform super-admin', () => {
         schoolId: alpha.activeSchool.id,
         userId: studentUser.id,
         admissionNo: 'ALPHA-1',
+        phone: '+2348012345678',
         status: 'ACTIVE',
       },
     })
@@ -481,7 +500,7 @@ describe('Phase 8 — platform super-admin', () => {
       type: 'CUSTOM',
       status: 'VERIFIED',
     })
-    expect(detail.body.stats).toEqual({ students: 1, staff: 0, invoices: 0, announcements: 0 })
+    expect(detail.body.stats).toEqual({ students: 1, staff: 0, studentFees: 0, feeSchedules: 0, announcements: 0 })
     expect(detail.body.recentAuditLogs.length).toBeGreaterThan(0)
     expect(detail.body.recentAuditLogs[0]).toMatchObject({
       id: expect.any(String),

@@ -79,7 +79,12 @@ async function createStudentUser(
     data: { userId: user.id, schoolId: admin.activeSchool.id, role: 'STUDENT' },
   })
   await testPrisma.studentProfile.create({
-    data: { schoolId: admin.activeSchool.id, userId: user.id, admissionNo },
+    data: {
+      schoolId: admin.activeSchool.id,
+      userId: user.id,
+      admissionNo,
+      phone: '+2348012345678',
+    },
   })
   const channel = await testPrisma.announcementChannel.create({
     data: {
@@ -97,11 +102,25 @@ async function createStudentUser(
   return { id: user.id, token: login.body.accessToken as string }
 }
 
-async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+async function createSession(admin: AdminSession, name = '2026/2027') {
+  const res = await request(app)
+    .post(`${base(admin)}/academic/sessions`)
+    .set(auth(admin.accessToken))
+    .send({ name })
+  expect(res.status).toBe(201)
+  return res.body as { id: string; name: string }
+}
+
+async function createClass(
+  admin: AdminSession,
+  sessionId: string,
+  level = 'JSS 1',
+  arm = 'A',
+) {
   const res = await request(app)
     .post(`${base(admin)}/academic/classes`)
     .set(auth(admin.accessToken))
-    .send({ level, arm })
+    .send({ sessionId, level, arm })
   expect(res.status).toBe(201)
   return res.body as { id: string; level: string; arm: string }
 }
@@ -135,7 +154,11 @@ async function createInvoice(
 
 let studentCounter = 0
 
-async function addStudentViaApi(admin: AdminSession, admissionNo?: string) {
+async function addStudentViaApi(
+  admin: AdminSession,
+  classArmId: string,
+  admissionNo?: string,
+) {
   studentCounter += 1
   const adm = admissionNo ?? `ADM${String(studentCounter).padStart(4, '0')}`
   return request(app)
@@ -144,6 +167,9 @@ async function addStudentViaApi(admin: AdminSession, admissionNo?: string) {
     .send({
       admissionNo: adm,
       fullName: 'Ada Student',
+      classArmId,
+      email: `${adm.toLowerCase()}@students.example.com`,
+      phone: `+2348010${String(studentCounter).padStart(6, '0')}`,
       passwordFields: ['admissionNo', 'fullName'],
     })
 }
@@ -168,7 +194,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
     expect(plansRes.body.modules).toHaveLength(4)
     expect(plansRes.body.modules.map((module: { key: string }) => module.key)).toEqual([
       'results',
-      'fees',
+      'sessionsFees',
       'announcements',
       'admissions',
     ])
@@ -241,7 +267,8 @@ describe('Phase 7 — billing & plan enforcement', () => {
 
   it('enforces student caps across student creation, bulk import and admission acceptance', async () => {
     const admin = await createAdmin()
-    await createClass(admin)
+    const session = await createSession(admin)
+    const classArm = await createClass(admin, session.id)
     const tiny = await testPrisma.plan.create({
       data: {
         code: 'tiny',
@@ -258,10 +285,10 @@ describe('Phase 7 — billing & plan enforcement', () => {
       data: { planId: tiny.id },
     })
 
-    expect((await addStudentViaApi(admin, 'ADM0001')).status).toBe(201)
-    expect((await addStudentViaApi(admin, 'ADM0002')).status).toBe(201)
+    expect((await addStudentViaApi(admin, classArm.id, 'ADM0001')).status).toBe(201)
+    expect((await addStudentViaApi(admin, classArm.id, 'ADM0002')).status).toBe(201)
 
-    const blocked = await addStudentViaApi(admin, 'ADM0003')
+    const blocked = await addStudentViaApi(admin, classArm.id, 'ADM0003')
     expect(blocked.status).toBe(403)
     expect(blocked.body.error.code).toBe('PLAN_LIMIT_REACHED')
     expect(blocked.body.error.details).toEqual({
@@ -279,6 +306,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
       .post(`${base(admin)}/students/import/commit`)
       .set(auth(admin.accessToken))
       .send({
+        sessionId: session.id,
         fileName: 'students.xlsx',
         passwordFields: ['admissionNo', 'fullName'],
         rows: [
@@ -286,7 +314,8 @@ describe('Phase 7 — billing & plan enforcement', () => {
             admissionNo: 'IMP0001',
             fullName: 'Import One',
             className: 'JSS 1 A',
-            phone: '',
+            email: 'imp0001@students.example.com',
+            phone: '08012340001',
             gender: '',
             dateOfBirth: '',
             guardianName: '',
@@ -305,7 +334,10 @@ describe('Phase 7 — billing & plan enforcement', () => {
     const application = await request(app).post('/api/public/admissions').send({
       schoolSlug: admin.activeSchool.slug,
       applicantName: 'New Applicant',
+      applicantEmail: 'applicant@example.com',
       applicantPhone: '08012345678',
+      sessionId: session.id,
+      classAppliedId: classArm.id,
     })
     expect(application.status).toBe(201)
     const accepted = await request(app)
@@ -331,7 +363,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
       where: { id: firstStudent.id },
       data: { status: 'INACTIVE' },
     })
-    expect((await addStudentViaApi(admin, 'ADM0003')).status).toBe(201)
+    expect((await addStudentViaApi(admin, classArm.id, 'ADM0003')).status).toBe(201)
   })
 
   it('gates custom domains behind the plan feature flag', async () => {
@@ -859,6 +891,8 @@ describe('Phase 7 — billing & plan enforcement', () => {
   it('allows writes inside the 7-day past-due grace window but blocks them once in GRACE read-only', async () => {
     const admin = await createAdmin()
     const platform = await createPlatformAdmin()
+    const graceSession = await createSession(admin)
+    const graceClass = await createClass(admin, graceSession.id)
     await setSubscriptionPlan(admin.activeSchool.id, 'starter')
     const now = Date.now()
 
@@ -882,7 +916,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
       readOnly: false,
     })
     expect(pastDue.body.subscription.graceEndsAt).toEqual(expect.any(String))
-    expect((await addStudentViaApi(admin, 'ADM1001')).status).toBe(201)
+    expect((await addStudentViaApi(admin, graceClass.id, 'ADM1001')).status).toBe(201)
 
     // Move past the grace window: sync transitions to GRACE read-only.
     await testPrisma.subscription.update({
@@ -906,7 +940,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
     expect(grace.body.subscription.graceEndsAt).toEqual(expect.any(String))
 
     // Mutating school endpoints are blocked with the friendly error.
-    const blockedStudent = await addStudentViaApi(admin, 'ADM1002')
+    const blockedStudent = await addStudentViaApi(admin, graceClass.id, 'ADM1002')
     expect(blockedStudent.status).toBe(403)
     expect(blockedStudent.body.error.code).toBe('SUBSCRIPTION_READ_ONLY')
     expect(blockedStudent.body.error.details).toMatchObject({
@@ -961,7 +995,7 @@ describe('Phase 7 — billing & plan enforcement', () => {
     expect(paid.status).toBe(200)
     expect(paid.body.subscription).toMatchObject({ status: 'ACTIVE', readOnly: false })
 
-    const resumed = await addStudentViaApi(admin, 'ADM1002')
+    const resumed = await addStudentViaApi(admin, graceClass.id, 'ADM1002')
     expect(resumed.status).toBe(201)
   })
 

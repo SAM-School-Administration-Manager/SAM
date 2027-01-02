@@ -18,10 +18,6 @@ type FormState = {
   motto: string
   mgtEmails: string
   resultsFeeGating: boolean
-  paystackSubaccountCode: string
-  paystackSubaccountName: string
-  paystackBankName: string
-  paystackAccountNumber: string
 }
 
 function toFormState(school: SchoolDetail): FormState {
@@ -39,13 +35,6 @@ function toFormState(school: SchoolDetail): FormState {
       ? settings.mgtEmails.filter((email): email is string => typeof email === 'string').join(', ')
       : '',
     resultsFeeGating: settings.resultsFeeGating === true,
-    paystackSubaccountCode:
-      typeof settings.paystackSubaccountCode === 'string' ? settings.paystackSubaccountCode : '',
-    paystackSubaccountName:
-      typeof settings.paystackSubaccountName === 'string' ? settings.paystackSubaccountName : '',
-    paystackBankName: typeof settings.paystackBankName === 'string' ? settings.paystackBankName : '',
-    paystackAccountNumber:
-      typeof settings.paystackAccountNumber === 'string' ? settings.paystackAccountNumber : '',
   }
 }
 
@@ -109,10 +98,6 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
           .map((email) => email.trim())
           .filter(Boolean),
         resultsFeeGating: form.resultsFeeGating,
-        paystackSubaccountCode: form.paystackSubaccountCode.trim(),
-        paystackSubaccountName: form.paystackSubaccountName.trim(),
-        paystackBankName: form.paystackBankName.trim(),
-        paystackAccountNumber: form.paystackAccountNumber.trim(),
       },
     })
   }
@@ -278,45 +263,6 @@ function SettingsForm({ school }: { school: SchoolDetail }) {
       </section>
 
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
-        <h2 className="font-title text-title-lg text-on-surface">Paystack payments</h2>
-        <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Connect your school&apos;s Paystack subaccount so online fee payments settle directly to
-          the school. Leave blank to collect into the platform account.
-        </p>
-        <div className="mt-lg grid grid-cols-1 gap-md md:grid-cols-2">
-          <TextField
-            id="paystack-subaccount-code"
-            label="Paystack subaccount code"
-            placeholder="ACCT_xxxxxxxx"
-            value={form.paystackSubaccountCode}
-            onChange={(event) => update('paystackSubaccountCode', event.target.value)}
-            error={errors['settings.paystackSubaccountCode']}
-          />
-          <TextField
-            id="paystack-subaccount-name"
-            label="Subaccount business name"
-            value={form.paystackSubaccountName}
-            onChange={(event) => update('paystackSubaccountName', event.target.value)}
-            error={errors['settings.paystackSubaccountName']}
-          />
-          <TextField
-            id="paystack-bank-name"
-            label="Bank name"
-            value={form.paystackBankName}
-            onChange={(event) => update('paystackBankName', event.target.value)}
-            error={errors['settings.paystackBankName']}
-          />
-          <TextField
-            id="paystack-account-number"
-            label="Account number"
-            value={form.paystackAccountNumber}
-            onChange={(event) => update('paystackAccountNumber', event.target.value)}
-            error={errors['settings.paystackAccountNumber']}
-          />
-        </div>
-      </section>
-
-      <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
         <h2 className="font-title text-title-lg text-on-surface">Results access</h2>
         <p className="mt-xs font-body text-body-sm text-on-surface-variant">
           Control whether students must clear outstanding fees for a term before viewing that
@@ -387,7 +333,7 @@ export function SettingsPage() {
           School settings
         </h1>
         <p className="mt-xs font-body text-body-md text-on-surface-variant">
-          Update your school profile, brand colours, payment details and management emails.
+          Update your school profile, brand colours and management emails. Remita payment settings live in Sessions & School Fees.
         </p>
       </div>
 

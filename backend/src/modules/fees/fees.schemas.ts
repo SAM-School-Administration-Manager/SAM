@@ -9,104 +9,120 @@ function optionalQueryId() {
   )
 }
 
-const dateSchema = z.union([z.null(), z.coerce.date()])
-
-const feeItemFields = {
-  name: z
-    .string()
-    .trim()
-    .min(1, 'Fee item name is required')
-    .max(120, 'Fee item name is too long'),
-  /** Whole Nigerian Naira (NGN major units). */
-  amount: z
-    .number()
-    .int('Amount must be a whole number of Naira')
-    .positive('Amount must be greater than 0')
-    .max(1_000_000_000, 'Amount is too large'),
-  termId: z.string().trim().min(1).nullable().optional(),
-  classArmId: z.string().trim().min(1).nullable().optional(),
-  dueDate: dateSchema.optional(),
+function optionalQueryString(max: number) {
+  return z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    z.string().trim().max(max).optional(),
+  )
 }
 
-export const createFeeItemSchema = z.object(feeItemFields)
+const amountSchema = z
+  .number()
+  .int('Amount must be a whole number of Naira')
+  .positive('Amount must be greater than 0')
+  .max(1_000_000_000, 'Amount is too large')
 
-export type CreateFeeItemInput = z.infer<typeof createFeeItemSchema>
-
-export const updateFeeItemSchema = z
-  .object({
-    name: feeItemFields.name.optional(),
-    amount: feeItemFields.amount.optional(),
-    termId: feeItemFields.termId,
-    classArmId: feeItemFields.classArmId,
-    dueDate: feeItemFields.dueDate,
-  })
-  .refine((data) => Object.values(data).some((value) => value !== undefined), {
-    message: 'Provide at least one field to update',
-    path: ['name'],
-  })
-
-export type UpdateFeeItemInput = z.infer<typeof updateFeeItemSchema>
-
-export const generateInvoicesSchema = z.object({
+export const createFeeScheduleSchema = z.object({
   termId: idSchema,
-  classArmId: z.string().trim().min(1).nullable().optional(),
+  classArmId: idSchema,
+  amount: amountSchema,
 })
 
-export type GenerateInvoicesInput = z.infer<typeof generateInvoicesSchema>
+export type CreateFeeScheduleInput = z.infer<typeof createFeeScheduleSchema>
 
-export const invoiceListQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+export const updateFeeScheduleSchema = z
+  .object({
+    amount: amountSchema.optional(),
+  })
+  .refine((data) => data.amount !== undefined, {
+    message: 'Provide the amount to update',
+    path: ['amount'],
+  })
+
+export type UpdateFeeScheduleInput = z.infer<typeof updateFeeScheduleSchema>
+
+export const feeScheduleListQuerySchema = z.object({
+  sessionId: optionalQueryId(),
   termId: optionalQueryId(),
   classArmId: optionalQueryId(),
   status: z.preprocess(
     (value) => (value === '' || value === undefined ? undefined : value),
-    z.enum(['UNPAID', 'PARTIAL', 'PAID']).optional(),
+    z.enum(['DRAFT', 'PUBLISHED']).optional(),
   ),
-  search: z.preprocess(
+})
+
+export type FeeScheduleListQuery = z.infer<typeof feeScheduleListQuerySchema>
+
+const optionalCredential = (max: number) =>
+  z.preprocess(
+    (value) =>
+      typeof value === 'string' && value.trim() === '' ? undefined : value,
+    z.string().trim().max(max).optional(),
+  )
+
+export const remitaSettingsSchema = z.object({
+  mode: z.enum(['MOCK', 'LIVE']),
+  merchantId: optionalCredential(120),
+  serviceTypeId: optionalCredential(120),
+  apiKey: optionalCredential(500),
+})
+
+export type RemitaSettingsInput = z.infer<typeof remitaSettingsSchema>
+
+export const platformFeeScheduleOverrideSchema = z.object({
+  amount: amountSchema,
+  reason: z
+    .string()
+    .trim()
+    .min(2, 'Provide a reason for this correction')
+    .max(500, 'Reason is too long'),
+})
+
+export type PlatformFeeScheduleOverrideInput = z.infer<
+  typeof platformFeeScheduleOverrideSchema
+>
+
+export const publicFeeRequestSchema = z.object({
+  sessionId: idSchema,
+  termId: idSchema,
+  admissionNo: z
+    .string()
+    .trim()
+    .min(1, 'Admission number is required')
+    .max(60, 'Admission number is too long'),
+})
+
+export type PublicFeeRequestInput = z.infer<typeof publicFeeRequestSchema>
+
+export const studentFeeListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sessionId: optionalQueryId(),
+  termId: optionalQueryId(),
+  classArmId: optionalQueryId(),
+  status: z.preprocess(
     (value) => (value === '' || value === undefined ? undefined : value),
-    z.string().trim().max(120).optional(),
+    z.enum(['PAID', 'UNPAID']).optional(),
   ),
+  search: optionalQueryString(120),
 })
 
-export type InvoiceListQuery = z.infer<typeof invoiceListQuerySchema>
+export type StudentFeeListQuery = z.infer<typeof studentFeeListQuerySchema>
 
-export const invoiceExportQuerySchema = invoiceListQuerySchema.omit({
-  page: true,
-  pageSize: true,
-})
-
-export type InvoiceExportQuery = z.infer<typeof invoiceExportQuerySchema>
-
-export const invoiceSummaryQuerySchema = z.object({
+export const feesSummaryQuerySchema = z.object({
+  sessionId: optionalQueryId(),
   termId: optionalQueryId(),
   classArmId: optionalQueryId(),
 })
 
-export type InvoiceSummaryQuery = z.infer<typeof invoiceSummaryQuerySchema>
+export type FeesSummaryQuery = z.infer<typeof feesSummaryQuerySchema>
 
-export const manualPaymentSchema = z.object({
-  amount: z
-    .number()
-    .int('Amount must be a whole number of Naira')
-    .positive('Amount must be greater than 0')
-    .max(1_000_000_000, 'Amount is too large'),
-  method: z.enum(['CASH', 'TRANSFER']),
-  reference: z.string().trim().max(120, 'Reference is too long').optional(),
-  note: z.string().trim().max(500, 'Note is too long').optional(),
-  paidAt: z.coerce.date().optional(),
+export const paymentsListQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  sessionId: optionalQueryId(),
+  termId: optionalQueryId(),
+  search: optionalQueryString(120),
 })
 
-export type ManualPaymentInput = z.infer<typeof manualPaymentSchema>
-
-export const paystackInitializeSchema = z.object({
-  invoiceId: idSchema,
-})
-
-export type PaystackInitializeInput = z.infer<typeof paystackInitializeSchema>
-
-export const paystackVerifySchema = z.object({
-  reference: z.string().trim().min(1, 'Reference is required').max(200),
-})
-
-export type PaystackVerifyInput = z.infer<typeof paystackVerifySchema>
+export type PaymentsListQuery = z.infer<typeof paymentsListQuerySchema>

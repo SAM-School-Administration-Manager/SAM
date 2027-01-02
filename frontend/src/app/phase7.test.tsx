@@ -194,10 +194,10 @@ const modulePricing: ModulePricingPublic[] = [
     sortOrder: 1,
   },
   {
-    key: 'fees',
-    name: 'Fees',
-    description: 'Fee schedules, student invoices and online collection.',
-    highlights: ['Fee items and class billing', 'Paystack collection and receipts'],
+    key: 'sessionsFees',
+    name: 'Sessions & School Fees',
+    description: 'Session-scoped enrollment, term fee schedules and school-owned Remita fee collection.',
+    highlights: ['Session terms, classes and enrollment', 'Remita RRR collection and receipts'],
     pricePerTerm: 30000,
     pricePerYear: 300000,
     isPlaceholder: true,
@@ -338,13 +338,13 @@ describe('phase 7 — pricing, billing and payments', () => {
     const cards = within(modulesRegion).getAllByRole('article')
     expect(cards.map((card) => card.getAttribute('aria-label'))).toEqual([
       'Results',
-      'Fees',
+      'Sessions & School Fees',
       'Announcements',
       'Admissions',
     ])
     expect(within(cards[0]!).getAllByText(/NGN 25,000/).length).toBeGreaterThan(0)
     expect(within(cards[1]!).getAllByText(/NGN 30,000/).length).toBeGreaterThan(0)
-    expect(within(cards[1]!).getByText('Paystack collection and receipts')).toBeInTheDocument()
+    expect(within(cards[1]!).getByText('Remita RRR collection and receipts')).toBeInTheDocument()
     expect(within(modulesRegion).getAllByText('Placeholder price')).toHaveLength(4)
     for (const card of cards) {
       expect(within(card).getByRole('link', { name: /start with core workspace/i })).toHaveAttribute(

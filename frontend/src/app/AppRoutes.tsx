@@ -33,6 +33,11 @@ import { PlatformBillingPage } from '../pages/platform/PlatformBillingPage'
 import { PlatformSchoolDetailPage } from '../pages/platform/PlatformSchoolDetailPage'
 import { PlatformSchoolsPage } from '../pages/platform/PlatformSchoolsPage'
 import { PublicSitePage } from '../pages/public/PublicSitePage'
+import {
+  PublicFeeRequestPage,
+  StandalonePublicFeeRequestPage,
+} from '../pages/public/PublicFeeRequestPage'
+import { PublicFeeSlipPage } from '../pages/public/PublicFeeSlipPage'
 import { StaffAnnouncementsPage } from '../pages/staff/StaffAnnouncementsPage'
 import { StaffChannelsPage } from '../pages/staff/StaffChannelsPage'
 import { StaffHomePage } from '../pages/staff/StaffHomePage'
@@ -40,7 +45,6 @@ import { StaffScoresPage } from '../pages/staff/StaffScoresPage'
 import { StaffTimetablePage } from '../pages/staff/StaffTimetablePage'
 import { StudentAnnouncementsPage } from '../pages/student/StudentAnnouncementsPage'
 import { StudentChannelsPage } from '../pages/student/StudentChannelsPage'
-import { StudentFeesCallbackPage } from '../pages/student/StudentFeesCallbackPage'
 import { StudentFeesPage } from '../pages/student/StudentFeesPage'
 import { StudentHomePage } from '../pages/student/StudentHomePage'
 import { StudentResultsPage } from '../pages/student/StudentResultsPage'
@@ -68,6 +72,8 @@ export function AppRoutes() {
       {isSchoolSiteHost ? (
         <Route element={<PublicSiteLayout />}>
           <Route index element={<PublicSitePage />} />
+          <Route path="fees/request" element={<PublicFeeRequestPage />} />
+          <Route path="fees/slip/:slipToken" element={<PublicFeeSlipPage />} />
           <Route path=":pageSlug" element={<PublicSitePage />} />
         </Route>
       ) : (
@@ -123,7 +129,7 @@ export function AppRoutes() {
         <Route
           path="fees"
           element={
-            <RequireModule module="fees">
+            <RequireModule module="sessionsFees">
               <FeesPage />
             </RequireModule>
           }
@@ -226,16 +232,8 @@ export function AppRoutes() {
         <Route
           path="fees"
           element={
-            <RequireModule module="fees">
+            <RequireModule module="sessionsFees">
               <StudentFeesPage />
-            </RequireModule>
-          }
-        />
-        <Route
-          path="fees/callback"
-          element={
-            <RequireModule module="fees">
-              <StudentFeesCallbackPage />
             </RequireModule>
           }
         />
@@ -301,6 +299,8 @@ export function AppRoutes() {
         <Route path="billing" element={<PlatformBillingPage />} />
         <Route path="audit-logs" element={<PlatformAuditLogsPage />} />
       </Route>
+      <Route path="/fees/request" element={<StandalonePublicFeeRequestPage />} />
+      <Route path="/fees/slip/:slipToken" element={<PublicFeeSlipPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
   )

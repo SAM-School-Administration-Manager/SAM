@@ -12,6 +12,8 @@ import {
 } from '../admin/billing/utils'
 import type {
   BillingSubscription,
+  FeeSchedule,
+  FeeScheduleListResponse,
   PlatformSchoolDetailResponse,
   PlatformSubscriptionResponse,
   PaidModuleKey,
@@ -54,6 +56,9 @@ export function PlatformSchoolDetailPage() {
   const [grantModuleKey, setGrantModuleKey] = useState<PaidModuleKey>('results')
   const [grantEndsAt, setGrantEndsAt] = useState('')
   const [grantReason, setGrantReason] = useState('')
+  const [overrideSchedule, setOverrideSchedule] = useState<FeeSchedule | null>(null)
+  const [overrideAmount, setOverrideAmount] = useState('')
+  const [overrideReason, setOverrideReason] = useState('')
 
   const detailQuery = useQuery({
     queryKey: ['platform-school', schoolId],
@@ -62,6 +67,15 @@ export function PlatformSchoolDetailPage() {
   })
 
   const detail = detailQuery.data
+
+  const feeSchedulesQuery = useQuery({
+    queryKey: ['platform-school-fee-schedules', schoolId],
+    queryFn: () =>
+      apiFetch<FeeScheduleListResponse>(
+        `/platform/schools/${schoolId}/fees/schedules`,
+      ),
+    enabled: Boolean(schoolId),
+  })
 
   useEffect(() => {
     if (!detail) return
@@ -89,7 +103,7 @@ export function PlatformSchoolDetailPage() {
       website: true,
       timetable: false,
       results: overview.modules.find((module) => module.key === 'results')?.enabled ?? false,
-      fees: overview.modules.find((module) => module.key === 'fees')?.enabled ?? false,
+      sessionsFees: overview.modules.find((module) => module.key === 'sessionsFees')?.enabled ?? false,
       announcements:
         overview.modules.find((module) => module.key === 'announcements')?.enabled ?? false,
       admissions:
@@ -212,6 +226,24 @@ export function PlatformSchoolDetailPage() {
     },
     onError: (error) => {
       toast.error(error instanceof ApiError ? error.message : 'Could not save pricing override.')
+    },
+  })
+
+  const feeOverrideMutation = useMutation({
+    mutationFn: ({ scheduleId, amount, reason }: { scheduleId: string; amount: number; reason: string }) =>
+      apiFetch<{ schedule: FeeSchedule }>(
+        `/platform/schools/${schoolId}/fees/schedules/${scheduleId}/override`,
+        { method: 'POST', body: { amount, reason } },
+      ),
+    onSuccess: () => {
+      setOverrideSchedule(null)
+      setOverrideAmount('')
+      setOverrideReason('')
+      toast.success('Fee schedule corrected and audited.')
+      void queryClient.invalidateQueries({ queryKey: ['platform-school-fee-schedules', schoolId] })
+    },
+    onError: (error) => {
+      toast.error(error instanceof ApiError ? error.message : 'Could not correct the fee schedule.')
     },
   })
 
@@ -365,7 +397,8 @@ export function PlatformSchoolDetailPage() {
         {[
           { label: 'Students', value: stats.students },
           { label: 'Staff', value: stats.staff },
-          { label: 'Invoices', value: stats.invoices },
+          { label: 'Student fees', value: stats.studentFees },
+          { label: 'Fee schedules', value: stats.feeSchedules },
           { label: 'Announcements', value: stats.announcements },
         ].map((item) => (
           <div key={item.label} className={platformCardClass}>
@@ -375,6 +408,151 @@ export function PlatformSchoolDetailPage() {
             <p className="mt-xs font-headline text-headline-md text-on-surface">{item.value}</p>
           </div>
         ))}
+      </section>
+
+      <section className={platformCardClass} aria-labelledby="school-fee-schedules-heading">
+        <h2 id="school-fee-schedules-heading" className="font-title text-title-lg text-on-surface">
+          Sessions &amp; School Fees schedules
+        </h2>
+        <p className="mt-xs max-w-2xl font-body text-body-sm text-on-surface-variant">
+          Published fees are locked from school-side edits. Correct a schedule here only when
+          absolutely necessary; corrections update student term fees, replace active RRRs and are
+          recorded in the audit log.
+        </p>
+        {feeSchedulesQuery.isPending && (
+          <p className="mt-md font-body text-body-sm text-on-surface-variant">Loading fee schedules…</p>
+        )}
+        {feeSchedulesQuery.isError && (
+          <div className="mt-md">
+            <Alert>Could not load fee schedules.</Alert>
+          </div>
+        )}
+        {feeSchedulesQuery.data && feeSchedulesQuery.data.schedules.length === 0 && (
+          <p className="mt-md font-body text-body-sm text-on-surface-variant">
+            This school has no fee schedules yet.
+          </p>
+        )}
+        {feeSchedulesQuery.data && feeSchedulesQuery.data.schedules.length > 0 && (
+          <div className="mt-md overflow-x-auto">
+            <table className="w-full border-collapse text-left">
+              <thead>
+                <tr className="border-b border-outline-variant/70 font-label text-label-sm uppercase text-on-surface-variant">
+                  <th className="py-sm pr-sm">Session</th>
+                  <th className="py-sm pr-sm">Term</th>
+                  <th className="py-sm pr-sm">Class</th>
+                  <th className="py-sm pr-sm">Amount</th>
+                  <th className="py-sm pr-sm">Status</th>
+                  <th className="py-sm text-right">Correction</th>
+                </tr>
+              </thead>
+              <tbody>
+                {feeSchedulesQuery.data.schedules.map((schedule) => (
+                  <tr key={schedule.id} className="border-b border-outline-variant/40 last:border-b-0">
+                    <td className="py-sm pr-sm font-body text-body-sm text-on-surface">
+                      {schedule.term.sessionName}
+                    </td>
+                    <td className="py-sm pr-sm font-body text-body-sm text-on-surface-variant">
+                      {schedule.term.name}
+                    </td>
+                    <td className="py-sm pr-sm font-body text-body-sm text-on-surface-variant">
+                      {schedule.classLabel}
+                    </td>
+                    <td className="py-sm pr-sm font-body text-body-sm text-on-surface">
+                      {formatNaira(schedule.amount)}
+                    </td>
+                    <td className="py-sm pr-sm font-body text-body-sm text-on-surface-variant">
+                      {schedule.status}
+                    </td>
+                    <td className="py-sm text-right">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOverrideSchedule(schedule)
+                          setOverrideAmount(String(schedule.amount))
+                          setOverrideReason('')
+                        }}
+                        className={platformSecondaryButtonClass}
+                      >
+                        Correct amount
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {overrideSchedule && (
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              const amount = Number(overrideAmount)
+              if (!Number.isInteger(amount) || amount <= 0) {
+                toast.error('Enter a positive whole Naira amount.')
+                return
+              }
+              if (overrideReason.trim().length < 2) {
+                toast.error('Provide a reason for this correction.')
+                return
+              }
+              feeOverrideMutation.mutate({
+                scheduleId: overrideSchedule.id,
+                amount,
+                reason: overrideReason.trim(),
+              })
+            }}
+            className="mt-md rounded-xl border border-secondary/50 bg-surface-container-low p-md"
+          >
+            <h3 className="font-title text-title-md text-on-surface">
+              Correct fee — {overrideSchedule.classLabel} · {overrideSchedule.term.sessionName} —{' '}
+              {overrideSchedule.term.name}
+            </h3>
+            <div className="mt-md grid grid-cols-1 gap-md sm:grid-cols-2">
+              <div className="flex flex-col gap-xs">
+                <label htmlFor="override-fee-amount" className="font-label text-label-md text-on-surface">
+                  New amount (NGN)
+                </label>
+                <input
+                  id="override-fee-amount"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={overrideAmount}
+                  onChange={(event) => setOverrideAmount(event.target.value)}
+                  className={platformInputClass}
+                />
+              </div>
+              <div className="flex flex-col gap-xs">
+                <label htmlFor="override-fee-reason" className="font-label text-label-md text-on-surface">
+                  Reason (audited)
+                </label>
+                <input
+                  id="override-fee-reason"
+                  value={overrideReason}
+                  onChange={(event) => setOverrideReason(event.target.value)}
+                  placeholder="Board-approved correction"
+                  className={platformInputClass}
+                />
+              </div>
+            </div>
+            <div className="mt-md flex justify-end gap-sm">
+              <button
+                type="button"
+                onClick={() => setOverrideSchedule(null)}
+                className={platformSecondaryButtonClass}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={feeOverrideMutation.isPending}
+                className={platformButtonClass}
+              >
+                {feeOverrideMutation.isPending ? 'Saving…' : 'Apply correction'}
+              </button>
+            </div>
+          </form>
+        )}
       </section>
 
       <section className={platformCardClass}>

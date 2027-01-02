@@ -23,4 +23,6 @@ export const TEST_ENV = {
   PAYSTACK_MODE: 'mock',
   PAYSTACK_SECRET_KEY: 'sk_test_mock_secret_key',
   PAYSTACK_BASE_URL: 'https://api.paystack.co',
+  REMITA_CREDENTIALS_KEY: 'test-remita-credentials-key-at-least-32-chars',
+  REMITA_BASE_URL: 'https://login.remita.net',
 }

@@ -19,7 +19,7 @@ async function signup(email = 'admin@example.com', schoolName = 'Oak Ridge Schoo
   })
   expect(res.status).toBe(201)
   const admin = res.body as AdminSession
-  await grantTestModules(admin.activeSchool.id, 'admissions')
+  await grantTestModules(admin.activeSchool.id, ['admissions', 'sessionsFees'])
   return admin
 }
 
@@ -27,13 +27,28 @@ function auth(token: string) {
   return { Authorization: `Bearer ${token}` }
 }
 
+const sessionIds = new Map<string, string>()
+
+async function getSessionId(admin: AdminSession) {
+  const cached = sessionIds.get(admin.activeSchool.id)
+  if (cached) return cached
+  const res = await request(app)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
+    .set(auth(admin.accessToken))
+    .send({ name: '2026/2027' })
+  expect(res.status).toBe(201)
+  sessionIds.set(admin.activeSchool.id, res.body.id)
+  return res.body.id as string
+}
+
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+  const sessionId = await getSessionId(admin)
   const res = await request(app)
     .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
     .set(auth(admin.accessToken))
-    .send({ level, arm })
+    .send({ sessionId, level, arm })
   expect(res.status).toBe(201)
-  return res.body as { id: string; level: string; arm: string }
+  return res.body as { id: string; level: string; arm: string; sessionId: string }
 }
 
 function admissionsBase(admin: AdminSession) {
@@ -65,7 +80,7 @@ describe('Phase 6 — admissions pipeline', () => {
     expect(config.body.schoolName).toBe('Oak Ridge School')
     expect(config.body.admissionsEnabled).toBe(true)
     expect(config.body.classArms).toEqual([
-      { id: classArm.id, level: 'JSS 1', arm: 'A', label: 'JSS 1 A' },
+      expect.objectContaining({ id: classArm.id, level: 'JSS 1', arm: 'A', label: 'JSS 1 A' }),
     ])
 
     const byHost = await submitPublic(
@@ -78,6 +93,7 @@ describe('Phase 6 — admissions pipeline', () => {
         dateOfBirth: '2012-09-14',
         gender: 'Female',
         address: '12 Palm Street',
+        sessionId: classArm.sessionId,
         classAppliedId: classArm.id,
         answers: { previousSchool: 'Sunrise Primary', interests: ['Science'] },
       },
@@ -116,7 +132,9 @@ describe('Phase 6 — admissions pipeline', () => {
 
     const bySlug = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Tunde Ade',
+      applicantEmail: 'tunde@example.com',
       applicantPhone: '+2348023456789',
     })
     expect(bySlug.status).toBe(201)
@@ -132,8 +150,11 @@ describe('Phase 6 — admissions pipeline', () => {
       data: { settings: { mgtEmails: ['fallback@alpha.test'] } },
     })
 
+    const otherSessionId = await getSessionId(other)
+    const adminSessionId = await getSessionId(admin)
     const invalid = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: otherSessionId,
       applicantName: 'A',
       applicantEmail: 'not-an-email',
       applicantPhone: '12345',
@@ -163,7 +184,10 @@ describe('Phase 6 — admissions pipeline', () => {
     })
     const disabled = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: adminSessionId,
       applicantName: 'Blocked Applicant',
+      applicantEmail: 'blocked@example.com',
+      applicantPhone: '08012345678',
     })
     expect(disabled.status).toBe(404)
     expect(disabled.body.error.code).toBe('ADMISSIONS_UNAVAILABLE')
@@ -183,6 +207,7 @@ describe('Phase 6 — admissions pipeline', () => {
 
     const first = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Ada Obi',
       applicantEmail: 'ada@example.com',
       applicantPhone: '08012345678',
@@ -190,7 +215,9 @@ describe('Phase 6 — admissions pipeline', () => {
     })
     const second = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Bola Benson',
+      applicantEmail: 'bola@example.com',
       applicantPhone: '08022223333',
     })
     expect(first.status).toBe(201)
@@ -278,6 +305,7 @@ describe('Phase 6 — admissions pipeline', () => {
 
     const application = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Chidi Nwosu',
       applicantPhone: '08012345678',
       applicantEmail: 'chidi@example.com',
@@ -366,43 +394,49 @@ describe('Phase 6 — admissions pipeline', () => {
       .set(auth(admin.accessToken))
     expect(deleteAccepted.status).toBe(409)
 
-    // Duplicate admission numbers and missing phone handling.
+    // Missing phone is rejected; explicit initial passwords are still supported.
     const noPhone = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Ifeoma Eze',
+      applicantEmail: 'ifeoma@example.com',
     })
-    expect(noPhone.status).toBe(201)
-    const missingPhone = await request(app)
-      .post(`${admissionsBase(admin)}/${noPhone.body.application.id}/accept`)
-      .set(auth(admin.accessToken))
-      .send({})
-    expect(missingPhone.status).toBe(400)
-    expect(missingPhone.body.error.details[0].path).toBe('initialPassword')
+    expect(noPhone.status).toBe(400)
 
+    const withPasswordApp = await submitPublic({
+      schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
+      applicantName: 'Ifeoma Eze',
+      applicantEmail: 'ifeoma@example.com',
+      applicantPhone: '08044445555',
+    })
+    expect(withPasswordApp.status).toBe(201)
     const withInitialPassword = await request(app)
-      .post(`${admissionsBase(admin)}/${noPhone.body.application.id}/accept`)
+      .post(`${admissionsBase(admin)}/${withPasswordApp.body.application.id}/accept`)
       .set(auth(admin.accessToken))
-      .send({ initialPassword: 'TempPass123' })
+      .send({ initialPassword: 'TempPass123', classArmId: classArm.id })
     expect(withInitialPassword.status).toBe(201)
     expect(withInitialPassword.body.initialPassword).toBe('TempPass123')
 
     const duplicateNo = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: classArm.sessionId,
       applicantName: 'Another Student',
+      applicantEmail: 'another.student@example.com',
       applicantPhone: '08055556666',
     })
     expect(duplicateNo.status).toBe(201)
     const duplicate = await request(app)
       .post(`${admissionsBase(admin)}/${duplicateNo.body.application.id}/accept`)
       .set(auth(admin.accessToken))
-      .send({ admissionNo: 'ADM-P6-001' })
+      .send({ admissionNo: 'ADM-P6-001', classArmId: classArm.id })
     expect(duplicate.status).toBe(409)
     expect(duplicate.body.error.code).toBe('ADMISSION_NO_TAKEN')
 
     const generated = await request(app)
       .post(`${admissionsBase(admin)}/${duplicateNo.body.application.id}/accept`)
       .set(auth(admin.accessToken))
-      .send({})
+      .send({ classArmId: classArm.id })
     expect(generated.status).toBe(201)
     expect(generated.body.student.admissionNo).toMatch(/^ADM-\d{4}-[0-9A-F]{6}$/)
   })
@@ -415,7 +449,10 @@ describe('Phase 6 — admissions pipeline', () => {
     })
     const submitted = await submitPublic({
       schoolSlug: admin.activeSchool.slug,
+      sessionId: await getSessionId(admin),
       applicantName: 'Femi Balogun',
+      applicantEmail: 'femi@example.com',
+      applicantPhone: '08012340000',
     })
     expect(submitted.status).toBe(201)
     const outbox = await testPrisma.outboxMessage.findFirst({

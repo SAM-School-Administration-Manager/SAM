@@ -81,7 +81,8 @@ academicRouter.delete('/terms/:termId', requireRole('SCHOOL_ADMIN'), async (req,
 })
 
 academicRouter.get('/classes', async (req, res) => {
-  const classes = await academicService.listClasses(req.membership!.schoolId)
+  const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : undefined
+  const classes = await academicService.listClasses(req.membership!.schoolId, sessionId || undefined)
   res.status(200).json({ classes })
 })
 
@@ -115,7 +116,8 @@ academicRouter.delete('/classes/:classId', requireRole('SCHOOL_ADMIN'), async (r
 })
 
 academicRouter.get('/subjects', async (req, res) => {
-  const subjects = await academicService.listSubjects(req.membership!.schoolId)
+  const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.trim() : undefined
+  const subjects = await academicService.listSubjects(req.membership!.schoolId, sessionId || undefined)
   res.status(200).json({ subjects })
 })
 

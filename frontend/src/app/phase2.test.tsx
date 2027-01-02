@@ -288,7 +288,31 @@ describe('Phase 2 announcements, notifications and recovery', () => {
         }
         if (url.endsWith('/schools/school-1/announcements/assigned-classes')) {
           return jsonResponse({
-            classes: [{ id: 'class-1', level: 'JSS 1', arm: 'A', label: 'JSS 1 A' }],
+            classes: [
+              {
+                id: 'class-1',
+                sessionId: 'sess-1',
+                session: { id: 'sess-1', name: '2026/2027', type: 'MAIN' },
+                level: 'JSS 1',
+                arm: 'A',
+                label: 'JSS 1 A',
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/schools/school-1/academic/sessions')) {
+          return jsonResponse({
+            sessions: [
+              {
+                id: 'sess-1',
+                name: '2026/2027',
+                type: 'MAIN',
+                feesEnabled: true,
+                startsAt: null,
+                endsAt: null,
+                terms: [],
+              },
+            ],
           })
         }
         if (
@@ -379,6 +403,7 @@ describe('Phase 2 announcements, notifications and recovery', () => {
     )
 
     await browser.selectOptions(screen.getByLabelText('Audience'), 'SCHOOL')
+    await browser.selectOptions(screen.getByLabelText('Session'), 'sess-1')
     await browser.type(screen.getByLabelText('Title'), 'Sports day')
     await browser.type(screen.getByLabelText('Message'), 'Wear house colours.')
     await browser.click(screen.getByRole('button', { name: 'Publish now' }))
@@ -390,6 +415,7 @@ describe('Phase 2 announcements, notifications and recovery', () => {
     )
     expect(createCall?.body).toEqual({
       scope: 'SCHOOL',
+      sessionId: 'sess-1',
       classArmId: null,
       subject: null,
       title: 'Sports day',
@@ -479,7 +505,31 @@ describe('Phase 2 announcements, notifications and recovery', () => {
         }
         if (url.endsWith('/schools/school-1/announcements/assigned-classes')) {
           return jsonResponse({
-            classes: [{ id: 'class-1', level: 'JSS 1', arm: 'A', label: 'JSS 1 A' }],
+            classes: [
+              {
+                id: 'class-1',
+                sessionId: 'sess-1',
+                session: { id: 'sess-1', name: '2026/2027', type: 'MAIN' },
+                level: 'JSS 1',
+                arm: 'A',
+                label: 'JSS 1 A',
+              },
+            ],
+          })
+        }
+        if (url.endsWith('/schools/school-1/academic/sessions')) {
+          return jsonResponse({
+            sessions: [
+              {
+                id: 'sess-1',
+                name: '2026/2027',
+                type: 'MAIN',
+                feesEnabled: true,
+                startsAt: null,
+                endsAt: null,
+                terms: [],
+              },
+            ],
           })
         }
         if (url.endsWith('/schools/school-1/announcements/mine')) {
@@ -555,6 +605,8 @@ describe('Phase 2 announcements, notifications and recovery', () => {
       await screen.findByRole('heading', { name: 'Announcements', level: 1 }),
     ).toBeInTheDocument()
 
+    await screen.findByRole('option', { name: /2026\/2027/ })
+    await browser.selectOptions(screen.getByLabelText('Session'), 'sess-1')
     await screen.findByRole('option', { name: 'JSS 1 A' })
     await browser.selectOptions(screen.getByLabelText('Class'), 'class-1')
     await browser.type(screen.getByLabelText('Title'), 'Science fair')
@@ -568,6 +620,7 @@ describe('Phase 2 announcements, notifications and recovery', () => {
     )
     expect(createCall?.body).toEqual({
       scope: 'CLASS',
+      sessionId: 'sess-1',
       classArmId: 'class-1',
       subject: null,
       title: 'Science fair',

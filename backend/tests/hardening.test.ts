@@ -26,7 +26,7 @@ async function signupAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
     accessToken: string
     refreshToken: string
   }
-  await grantTestModules(admin.activeSchool.id, 'announcements')
+  await grantTestModules(admin.activeSchool.id, ['announcements', 'sessionsFees'])
   return admin
 }
 
@@ -298,10 +298,16 @@ describe('Phase 8 — session revocation, password policy and preferences', () =
       (await request(app).get('/api/notifications/preferences')).status,
     ).toBe(401)
 
+    const sessionRes = await request(app)
+      .post(`${base}/academic/sessions`)
+      .set(auth(admin.accessToken))
+      .send({ name: '2026/2027' })
+    expect(sessionRes.status).toBe(201)
+    const sessionId = sessionRes.body.id as string
     const classRes = await request(app)
       .post(`${base}/academic/classes`)
       .set(auth(admin.accessToken))
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId, level: 'JSS 1', arm: 'A' })
     expect(classRes.status).toBe(201)
     const classArmId = classRes.body.id as string
 
@@ -321,7 +327,10 @@ describe('Phase 8 — session revocation, password policy and preferences', () =
         schoolId: admin.activeSchool.id,
         userId: studentUser.id,
         admissionNo: 'PREF001',
-        classArmId,
+        phone: '+2348012345678',
+        enrollments: {
+          create: { schoolId: admin.activeSchool.id, sessionId, classArmId },
+        },
       },
     })
     const emailChannel = await testPrisma.announcementChannel.create({
@@ -368,6 +377,7 @@ describe('Phase 8 — session revocation, password policy and preferences', () =
       .set(auth(admin.accessToken))
       .send({
         scope: 'CLASS',
+        sessionId,
         classArmId,
         title: 'Class trip',
         body: 'Bring permission slips.',

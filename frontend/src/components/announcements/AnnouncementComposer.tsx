@@ -4,6 +4,7 @@ import { Alert } from '../ui/Alert'
 import { TextField } from '../ui/TextField'
 import { ApiError, apiFetch, fieldErrorsFrom } from '../../lib/api'
 import type {
+  AcademicSession,
   Announcement,
   AnnouncementScope,
   AnnouncementStatus,
@@ -36,7 +37,16 @@ export function AnnouncementComposer({ mode }: { mode: 'admin' | 'staff' }) {
   })
 
   const classes = classesQuery.data?.classes ?? []
+  const sessionsQuery = useQuery({
+    queryKey: ['announcements', schoolId, 'academic-sessions'],
+    queryFn: () =>
+      apiFetch<{ sessions: AcademicSession[] }>(`/schools/${schoolId}/academic/sessions`),
+    enabled: Boolean(schoolId),
+    retry: false,
+  })
+  const sessions = sessionsQuery.data?.sessions ?? []
   const [scope, setScope] = useState<AnnouncementScope>(mode === 'admin' ? 'SCHOOL' : 'CLASS')
+  const [sessionId, setSessionId] = useState('')
   const [classArmId, setClassArmId] = useState('')
   const [subject, setSubject] = useState('')
   const [title, setTitle] = useState('')
@@ -48,9 +58,11 @@ export function AnnouncementComposer({ mode }: { mode: 'admin' | 'staff' }) {
 
   const createMutation = useMutation({
     mutationFn: (variables: { status: AnnouncementStatus }) => {
+      const targetScope = mode === 'staff' ? 'CLASS' : scope
       const payload = {
-        scope: mode === 'staff' ? 'CLASS' : scope,
-        classArmId: (mode === 'staff' ? 'CLASS' : scope) === 'CLASS' ? classArmId || null : null,
+        scope: targetScope,
+        sessionId: targetScope === 'STAFF' ? null : sessionId || null,
+        classArmId: targetScope === 'CLASS' ? classArmId || null : null,
         subject: subject.trim() || null,
         title: title.trim(),
         body: body.trim(),
@@ -96,6 +108,9 @@ export function AnnouncementComposer({ mode }: { mode: 'admin' | 'staff' }) {
     const errors: Record<string, string> = {}
     if (title.trim().length < 2) errors.title = 'Title must be at least 2 characters'
     if (!body.trim()) errors.body = 'Message body is required'
+    if (effectiveScope !== 'STAFF' && !sessionId) {
+      errors.sessionId = 'Select a session for student announcements'
+    }
     if (effectiveScope === 'CLASS' && !classArmId) {
       errors.classArmId = 'Select a class for class announcements'
     }
@@ -149,6 +164,40 @@ export function AnnouncementComposer({ mode }: { mode: 'admin' | 'staff' }) {
               </select>
             </label>
           )}
+          {effectiveScope !== 'STAFF' && (
+            <label className="flex flex-col gap-xs">
+              <span className="font-label text-label-md text-on-surface">Session</span>
+              <select
+                value={sessionId}
+                onChange={(event) => {
+                  setSessionId(event.target.value)
+                  setClassArmId('')
+                }}
+                aria-invalid={fieldErrors.sessionId ? true : undefined}
+                className={`${inputClass} ${fieldErrors.sessionId ? 'border-error' : ''}`}
+              >
+                <option value="">Select a session</option>
+                {sessions.map((session) => (
+                  <option key={session.id} value={session.id}>
+                    {session.name} ({session.type === 'LESSON' ? 'Lesson' : 'Main'})
+                  </option>
+                ))}
+              </select>
+              {sessionsQuery.isPending && (
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  Loading sessions…
+                </span>
+              )}
+              {!sessionsQuery.isPending && !sessionsQuery.isError && sessions.length === 0 && (
+                <span className="font-body text-body-sm text-on-surface-variant">
+                  Create an academic session first.
+                </span>
+              )}
+              {fieldErrors.sessionId && (
+                <span className="font-body text-body-sm text-error">{fieldErrors.sessionId}</span>
+              )}
+            </label>
+          )}
           {effectiveScope === 'CLASS' && (
             <label className="flex flex-col gap-xs">
               <span className="font-label text-label-md text-on-surface">Class</span>
@@ -157,13 +206,16 @@ export function AnnouncementComposer({ mode }: { mode: 'admin' | 'staff' }) {
                 onChange={(event) => setClassArmId(event.target.value)}
                 aria-invalid={fieldErrors.classArmId ? true : undefined}
                 className={`${inputClass} ${fieldErrors.classArmId ? 'border-error' : ''}`}
+                disabled={!sessionId}
               >
-                <option value="">Select a class</option>
-                {classes.map((classArm) => (
-                  <option key={classArm.id} value={classArm.id}>
-                    {classArm.label}
-                  </option>
-                ))}
+                <option value="">{sessionId ? 'Select a class' : 'Select a session first'}</option>
+                {classes
+                  .filter((classArm) => !sessionId || classArm.sessionId === sessionId)
+                  .map((classArm) => (
+                    <option key={classArm.id} value={classArm.id}>
+                      {classArm.label}
+                    </option>
+                  ))}
               </select>
               {classesQuery.isPending && (
                 <span className="font-body text-body-sm text-on-surface-variant">

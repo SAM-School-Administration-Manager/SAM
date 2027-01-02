@@ -49,7 +49,7 @@ describe('school endpoints and tenant isolation', () => {
       settings: { contactEmail: 'admin@example.com' },
       modules: {
         results: false,
-        fees: false,
+        sessionsFees: false,
         announcements: false,
         admissions: false,
         timetable: false,
@@ -195,7 +195,7 @@ describe('school endpoints and tenant isolation', () => {
       .set('Authorization', `Bearer ${session.accessToken}`)
     expect(read.body.modules).toEqual({
       results: false,
-      fees: false,
+      sessionsFees: false,
       announcements: false,
       admissions: false,
       timetable: false,
@@ -207,7 +207,7 @@ describe('school endpoints and tenant isolation', () => {
     const session = await createSession()
 
     for (const body of [
-      { modules: { fees: true } },
+      { modules: { sessionsFees: true } },
       { modules: { website: false } },
       { modules: { timetable: true } },
       { name: 'Renamed School', modules: { results: true } },

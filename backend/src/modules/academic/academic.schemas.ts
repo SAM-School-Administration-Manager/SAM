@@ -17,16 +17,27 @@ const dateRangeRefine = {
   path: ['endsAt'],
 }
 
-const sessionFields = {
+export const sessionTypeSchema = z.enum(['MAIN', 'LESSON'])
+
+const createSessionFields = {
   name: nameSchema,
+  type: sessionTypeSchema.optional().default('MAIN'),
+  feesEnabled: z.boolean().optional().default(true),
   startsAt: dateSchema.optional(),
   endsAt: dateSchema.optional(),
 }
 
-export const createSessionSchema = z.object(sessionFields).refine(validDateRange, dateRangeRefine)
+export const createSessionSchema = z
+  .object(createSessionFields)
+  .refine(validDateRange, dateRangeRefine)
 
 export const updateSessionSchema = z
-  .object(sessionFields)
+  .object({
+    name: nameSchema.optional(),
+    type: sessionTypeSchema.optional(),
+    startsAt: dateSchema.optional(),
+    endsAt: dateSchema.optional(),
+  })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update',
@@ -59,15 +70,19 @@ export const updateTermSchema = z
 export type CreateTermInput = z.infer<typeof createTermSchema>
 export type UpdateTermInput = z.infer<typeof updateTermSchema>
 
-const classFields = {
+const createClassFields = {
+  sessionId: z.string().trim().min(1, 'Session is required'),
   level: nameSchema,
   arm: z.string().trim().max(20, 'Arm must be at most 20 characters').optional(),
 }
 
-export const createClassSchema = z.object(classFields)
+export const createClassSchema = z.object(createClassFields)
 
 export const updateClassSchema = z
-  .object(classFields)
+  .object({
+    level: nameSchema.optional(),
+    arm: z.string().trim().max(20, 'Arm must be at most 20 characters').optional(),
+  })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update',
@@ -77,15 +92,19 @@ export const updateClassSchema = z
 export type CreateClassInput = z.infer<typeof createClassSchema>
 export type UpdateClassInput = z.infer<typeof updateClassSchema>
 
-const subjectFields = {
+const createSubjectFields = {
+  sessionId: z.string().trim().min(1, 'Session is required'),
   name: nameSchema,
   code: z.string().trim().max(20, 'Code must be at most 20 characters').optional(),
 }
 
-export const createSubjectSchema = z.object(subjectFields)
+export const createSubjectSchema = z.object(createSubjectFields)
 
 export const updateSubjectSchema = z
-  .object(subjectFields)
+  .object({
+    name: nameSchema.optional(),
+    code: z.string().trim().max(20, 'Code must be at most 20 characters').optional(),
+  })
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update',

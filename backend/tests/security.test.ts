@@ -65,13 +65,21 @@ async function createStudentUser(
   await testPrisma.membership.create({
     data: { userId: user.id, schoolId, role: 'STUDENT', status: 'ACTIVE' },
   })
+  const classArm = await testPrisma.classArm.findUniqueOrThrow({ where: { id: input.classArmId } })
   const profile = await testPrisma.studentProfile.create({
     data: {
       schoolId,
       userId: user.id,
       admissionNo: input.admissionNo,
-      classArmId: input.classArmId,
+      phone: '+2348012345678',
       status: 'ACTIVE',
+      enrollments: {
+        create: {
+          schoolId,
+          sessionId: classArm.sessionId,
+          classArmId: input.classArmId,
+        },
+      },
     },
   })
   const channel = await testPrisma.announcementChannel.create({
@@ -105,14 +113,14 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     const baseA = `/api/schools/${schoolA}`
     const baseB = `/api/schools/${schoolB}`
 
+    const sessionA = await testPrisma.academicSession.create({
+      data: { schoolId: schoolA, name: '2025/2026', type: 'MAIN', feesEnabled: true },
+    })
     const classA = await testPrisma.classArm.create({
-      data: { schoolId: schoolA, level: 'JSS 1', arm: 'A' },
+      data: { schoolId: schoolA, sessionId: sessionA.id, level: 'JSS 1', arm: 'A' },
     })
     const subjectA = await testPrisma.subject.create({
-      data: { schoolId: schoolA, name: 'Mathematics' },
-    })
-    const sessionA = await testPrisma.academicSession.create({
-      data: { schoolId: schoolA, name: '2025/2026' },
+      data: { schoolId: schoolA, sessionId: sessionA.id, name: 'Mathematics' },
     })
     const termA = await testPrisma.term.create({
       data: { schoolId: schoolA, sessionId: sessionA.id, name: 'First Term', isCurrent: true },
@@ -123,31 +131,50 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       admissionNo: 'SA-001',
       classArmId: classA.id,
     })
-    const feeItemA = await testPrisma.feeItem.create({
-      data: { schoolId: schoolA, name: 'Tuition', amount: 20000, termId: termA.id },
+    const scheduleA = await testPrisma.termFeeSchedule.create({
+      data: {
+        schoolId: schoolA,
+        termId: termA.id,
+        classArmId: classA.id,
+        amount: 20000,
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
     })
-    const invoiceA = await testPrisma.invoice.create({
+    const termFeeA = await testPrisma.studentTermFee.create({
       data: {
         schoolId: schoolA,
         studentId: studentA.profileId,
         termId: termA.id,
-        total: 20000,
-        lines: {
-          create: [{ feeItemId: feeItemA.id, description: 'Tuition', amount: 20000 }],
-        },
+        classArmId: classA.id,
+        scheduleId: scheduleA.id,
+        amount: 20000,
       },
     })
-    const paymentA = await testPrisma.payment.create({
+    const rrrA = await testPrisma.feeRrr.create({
       data: {
         schoolId: schoolA,
-        invoiceId: invoiceA.id,
         studentId: studentA.profileId,
+        studentTermFeeId: termFeeA.id,
+        rrr: 'RRR-ISO-001',
+        orderId: 'ORD-ISO-001',
         amount: 20000,
-        method: 'CASH',
-        providerRef: 'MAN-ISO-001',
-        status: 'SUCCESS',
+        status: 'PAID',
+        slipToken: 'slip-iso-001',
         paidAt: new Date(),
+      },
+    })
+    const paymentA = await testPrisma.feePayment.create({
+      data: {
+        schoolId: schoolA,
+        studentId: studentA.profileId,
+        studentTermFeeId: termFeeA.id,
+        feeRrrId: rrrA.id,
+        rrr: rrrA.rrr,
+        amount: 20000,
+        status: 'SUCCESS',
         receiptNo: 'RCPT-ISO-0001',
+        paidAt: new Date(),
       },
     })
     const announcementA = await testPrisma.announcement.create({
@@ -155,6 +182,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
         schoolId: schoolA,
         authorId: adminA.user.id,
         scope: 'SCHOOL',
+        sessionId: sessionA.id,
         title: 'School A notice',
         body: 'Private to School A',
         status: 'PUBLISHED',
@@ -179,7 +207,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     // Admin B cannot access School A's scoped base at all.
     const crossBasePaths = [
       `${baseA}/students`,
-      `${baseA}/fees/invoices`,
+      `${baseA}/fees/student-fees`,
       `${baseA}/results/grading`,
       `${baseA}/announcements`,
       `${baseA}/site/pages`,
@@ -201,18 +229,17 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     expect(studentPatch.status).toBe(404)
     expect(studentPatch.body.error.code).toBe('STUDENT_NOT_FOUND')
 
-    const crossInvoice = await request(app)
-      .get(`${baseB}/fees/invoices/${invoiceA.id}`)
+    const crossRrr = await request(app)
+      .post(`${baseB}/fees/rrrs/${rrrA.id}/sync`)
       .set(auth(adminB.accessToken))
-    expect(crossInvoice.status).toBe(404)
-    expect(crossInvoice.body.error.code).toBe('INVOICE_NOT_FOUND')
+    expect(crossRrr.status).toBe(404)
+    expect(crossRrr.body.error.code).toBe('RRR_NOT_FOUND')
 
-    const crossPayment = await request(app)
-      .post(`${baseB}/fees/invoices/${invoiceA.id}/payments`)
+    const crossStudentFee = await request(app)
+      .post(`${baseB}/fees/student-fees/${studentA.profileId}/terms/${termA.id}/rrr`)
       .set(auth(adminB.accessToken))
-      .send({ amount: 1000, method: 'CASH' })
-    expect(crossPayment.status).toBe(404)
-    expect(crossPayment.body.error.code).toBe('INVOICE_NOT_FOUND')
+    expect(crossStudentFee.status).toBe(404)
+    expect(crossStudentFee.body.error.code).toBe('STUDENT_NOT_FOUND')
 
     const crossReceipt = await request(app)
       .get(`${baseB}/fees/payments/${paymentA.id}/receipt`)
@@ -271,7 +298,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     })
     expect(studentAfter.user.name).toBe('Student A')
     expect(
-      await testPrisma.payment.count({ where: { invoiceId: invoiceA.id } }),
+      await testPrisma.feePayment.count({ where: { id: paymentA.id } }),
     ).toBe(1)
     expect(
       await testPrisma.domain.findUnique({ where: { id: domainA.id } }),
@@ -286,17 +313,17 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     const schoolId = admin.activeSchool.id
     const base = `/api/schools/${schoolId}`
 
+    const session = await testPrisma.academicSession.create({
+      data: { schoolId, name: '2025/2026', type: 'MAIN', feesEnabled: true },
+    })
     const classA = await testPrisma.classArm.create({
-      data: { schoolId, level: 'JSS 1', arm: 'A' },
+      data: { schoolId, sessionId: session.id, level: 'JSS 1', arm: 'A' },
     })
     const classB = await testPrisma.classArm.create({
-      data: { schoolId, level: 'JSS 1', arm: 'B' },
+      data: { schoolId, sessionId: session.id, level: 'JSS 1', arm: 'B' },
     })
     const subject = await testPrisma.subject.create({
-      data: { schoolId, name: 'Mathematics' },
-    })
-    const session = await testPrisma.academicSession.create({
-      data: { schoolId, name: '2025/2026' },
+      data: { schoolId, sessionId: session.id, name: 'Mathematics' },
     })
     const term = await testPrisma.term.create({
       data: { schoolId, sessionId: session.id, name: 'First Term', isCurrent: true },
@@ -324,39 +351,70 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       },
     })
 
-    const feeItem = await testPrisma.feeItem.create({
-      data: { schoolId, name: 'Tuition', amount: 10000, termId: term.id },
+    const scheduleA = await testPrisma.termFeeSchedule.create({
+      data: {
+        schoolId,
+        termId: term.id,
+        classArmId: classA.id,
+        amount: 10000,
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
     })
-    const invoice1 = await testPrisma.invoice.create({
+    const scheduleB = await testPrisma.termFeeSchedule.create({
+      data: {
+        schoolId,
+        termId: term.id,
+        classArmId: classB.id,
+        amount: 10000,
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
+    })
+    await testPrisma.studentTermFee.create({
       data: {
         schoolId,
         studentId: student1.profileId,
         termId: term.id,
-        total: 10000,
-        lines: { create: [{ feeItemId: feeItem.id, description: 'Tuition', amount: 10000 }] },
+        classArmId: classA.id,
+        scheduleId: scheduleA.id,
+        amount: 10000,
       },
     })
-    const invoice2 = await testPrisma.invoice.create({
+    const termFee2 = await testPrisma.studentTermFee.create({
       data: {
         schoolId,
         studentId: student2.profileId,
         termId: term.id,
-        total: 10000,
-        status: 'PAID',
-        lines: { create: [{ feeItemId: feeItem.id, description: 'Tuition', amount: 10000 }] },
+        classArmId: classB.id,
+        scheduleId: scheduleB.id,
+        amount: 10000,
       },
     })
-    const payment2 = await testPrisma.payment.create({
+    const rrr2 = await testPrisma.feeRrr.create({
       data: {
         schoolId,
-        invoiceId: invoice2.id,
         studentId: student2.profileId,
+        studentTermFeeId: termFee2.id,
+        rrr: 'RRR-SEC-001',
+        orderId: 'ORD-SEC-001',
         amount: 10000,
-        method: 'CASH',
-        providerRef: 'MAN-SEC-001',
-        status: 'SUCCESS',
+        status: 'PAID',
+        slipToken: 'slip-sec-001',
         paidAt: new Date(),
+      },
+    })
+    const payment2 = await testPrisma.feePayment.create({
+      data: {
+        schoolId,
+        studentId: student2.profileId,
+        studentTermFeeId: termFee2.id,
+        feeRrrId: rrr2.id,
+        rrr: rrr2.rrr,
+        amount: 10000,
+        status: 'SUCCESS',
         receiptNo: 'RCPT-SEC-0001',
+        paidAt: new Date(),
       },
     })
 
@@ -392,6 +450,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       .set(auth(admin.accessToken))
       .send({
         scope: 'CLASS',
+        sessionId: session.id,
         classArmId: classB.id,
         title: 'JSS 1B notice',
         body: 'Only for class B',
@@ -403,20 +462,19 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     // Student isolation: fees
     const myFees = await request(app).get(`${base}/fees/me`).set(auth(student1.token))
     expect(myFees.status).toBe(200)
-    expect(myFees.body.invoices).toHaveLength(1)
-    expect(myFees.body.invoices[0].id).toBe(invoice1.id)
-    const otherInvoice = await request(app)
-      .get(`${base}/fees/me/invoices/${invoice2.id}`)
-      .set(auth(student1.token))
-    expect(otherInvoice.status).toBe(404)
-    expect(otherInvoice.body.error.code).toBe('INVOICE_NOT_FOUND')
+    expect(myFees.body.termFees).toHaveLength(1)
+    expect(myFees.body.termFees[0]).toMatchObject({
+      termId: term.id,
+      classArmId: classA.id,
+      status: 'UNPAID',
+    })
     const otherReceipt = await request(app)
       .get(`${base}/fees/payments/${payment2.id}/receipt`)
       .set(auth(student1.token))
     expect(otherReceipt.status).toBe(404)
     expect(otherReceipt.body.error.code).toBe('PAYMENT_NOT_FOUND')
     const adminFeesAsStudent = await request(app)
-      .get(`${base}/fees/invoices`)
+      .get(`${base}/fees/student-fees`)
       .set(auth(student1.token))
     expect(adminFeesAsStudent.status).toBe(403)
 
@@ -449,8 +507,8 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     const staffForbidden = [
       ['get', `${base}/students`],
       ['post', `${base}/students`],
-      ['get', `${base}/fees/items`],
-      ['get', `${base}/fees/invoices`],
+      ['get', `${base}/fees/schedules`],
+      ['get', `${base}/fees/student-fees`],
       ['get', `${base}/site/pages`],
       ['get', `${base}/domains`],
       ['get', `${base}/admissions`],
@@ -509,6 +567,7 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
       .set(auth(staff.token))
       .send({
         scope: 'CLASS',
+        sessionId: session.id,
         classArmId: classB.id,
         title: 'Not my class',
         body: 'Should be blocked',
@@ -522,13 +581,16 @@ describe('Phase 8 — security audit (tenant, role, validation)', () => {
     const schoolId = admin.activeSchool.id
     const base = `/api/schools/${schoolId}`
     const staff = await createStaffUser(schoolId, 'staff@example.com')
+    const suspendSession = await testPrisma.academicSession.create({
+      data: { schoolId, name: '2025/2026', type: 'MAIN', feesEnabled: true },
+    })
     const student = await createStudentUser(schoolId, {
       email: 'student@example.com',
       name: 'Student',
       admissionNo: 'SUS-001',
       classArmId: (
         await testPrisma.classArm.create({
-          data: { schoolId, level: 'JSS 1', arm: 'A' },
+          data: { schoolId, sessionId: suspendSession.id, level: 'JSS 1', arm: 'A' },
         })
       ).id,
     })

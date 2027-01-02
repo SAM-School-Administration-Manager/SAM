@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '../../../components/ui/Alert'
 import { ApiError, apiFetch } from '../../../lib/api'
-import type { ClassArm } from '../../../lib/types'
+import type { AcademicSession, ClassArm } from '../../../lib/types'
 import {
   inputClass,
   primaryButtonClass,
@@ -22,10 +22,26 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [form, setForm] = useState<ClassForm>(emptyForm)
   const [editing, setEditing] = useState<EditingClass | null>(null)
+  const [selectedSessionId, setSelectedSessionId] = useState('')
+
+  const sessionsQuery = useQuery({
+    queryKey: ['academic', 'sessions', schoolId],
+    queryFn: () => apiFetch<{ sessions: AcademicSession[] }>(`${base}/sessions`),
+  })
+  const sessions = sessionsQuery.data?.sessions ?? []
+  const effectiveSessionId = selectedSessionId || sessions[0]?.id || ''
+  const selectedSession = useMemo(
+    () => sessions.find((session) => session.id === effectiveSessionId) ?? null,
+    [sessions, effectiveSessionId],
+  )
 
   const classesQuery = useQuery({
-    queryKey: ['academic', 'classes', schoolId],
-    queryFn: () => apiFetch<{ classes: ClassArm[] }>(`${base}/classes`),
+    queryKey: ['academic', 'classes', schoolId, effectiveSessionId],
+    queryFn: () =>
+      apiFetch<{ classes: ClassArm[] }>(
+        `${base}/classes?sessionId=${encodeURIComponent(effectiveSessionId)}`,
+      ),
+    enabled: Boolean(effectiveSessionId),
   })
 
   async function run(key: string, action: () => Promise<void>, onDone?: () => void) {
@@ -45,6 +61,10 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
   function submitCreate(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const level = form.level.trim()
+    if (!effectiveSessionId) {
+      setError('Create an academic session before adding classes.')
+      return
+    }
     if (!level) {
       setError('Class level is required.')
       return
@@ -54,7 +74,7 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
       async () => {
         await apiFetch(`${base}/classes`, {
           method: 'POST',
-          body: { level, arm: form.arm.trim() || undefined },
+          body: { sessionId: effectiveSessionId, level, arm: form.arm.trim() || undefined },
         })
       },
       () => setForm(emptyForm),
@@ -96,10 +116,39 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
       {error && <Alert>{error}</Alert>}
 
       <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
-        <h2 className="font-title text-title-lg text-on-surface">Classes & arms</h2>
+        <h2 className="font-title text-title-lg text-on-surface">Classes &amp; arms</h2>
         <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-          Add each class level and arm, such as JSS 1 A or SSS 2 Science.
+          Class arms belong to a specific session. Select the session first, then manage its classes.
         </p>
+
+        <label className="mt-lg flex max-w-sm flex-col gap-xs">
+          <span className="font-label text-label-sm text-on-surface-variant">Session</span>
+          <select
+            value={effectiveSessionId}
+            onChange={(event) => setSelectedSessionId(event.target.value)}
+            className={inputClass}
+            disabled={sessionsQuery.isPending}
+          >
+            {sessions.length === 0 && <option value="">No sessions yet</option>}
+            {sessions.map((session) => (
+              <option key={session.id} value={session.id}>
+                {session.name} ({session.type === 'LESSON' ? 'Lesson' : 'Main'})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {selectedSession && (
+          <p className="mt-xs font-body text-body-sm text-on-surface-variant">
+            Adding classes to <span className="text-on-surface">{selectedSession.name}</span>.
+          </p>
+        )}
+
+        {sessions.length === 0 && !sessionsQuery.isPending && (
+          <div className="mt-md">
+            <Alert tone="info">Create an academic session in the Sessions &amp; terms tab first.</Alert>
+          </div>
+        )}
 
         <form
           onSubmit={submitCreate}
@@ -123,13 +172,17 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
               className={inputClass}
             />
           </label>
-          <button type="submit" disabled={busy === 'create'} className={primaryButtonClass}>
+          <button
+            type="submit"
+            disabled={busy === 'create' || !effectiveSessionId}
+            className={primaryButtonClass}
+          >
             {busy === 'create' ? 'Adding…' : 'Add class'}
           </button>
         </form>
       </section>
 
-      {classesQuery.isPending && (
+      {classesQuery.isPending && effectiveSessionId && (
         <div className="rounded-2xl border border-outline-variant/70 bg-surface p-lg">
           <div className="animate-pulse space-y-sm">
             <div className="h-5 w-40 rounded bg-surface-container-high" />
@@ -157,11 +210,12 @@ export function ClassesPanel({ schoolId }: { schoolId: string }) {
         <section className="rounded-2xl border border-outline-variant/70 bg-surface p-lg shadow-sm shadow-primary/5">
           <h3 className="font-label text-label-md text-on-surface">
             {classes.length} {classes.length === 1 ? 'class' : 'classes'}
+            {selectedSession ? ` in ${selectedSession.name}` : ''}
           </h3>
 
           {classes.length === 0 ? (
             <p className="mt-sm font-body text-body-sm text-on-surface-variant">
-              No classes yet. Add your first class above.
+              No classes in this session yet. Add your first class above.
             </p>
           ) : (
             <ul className="mt-md flex flex-col gap-sm">

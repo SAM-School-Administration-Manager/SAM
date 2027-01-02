@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '../../../components/ui/Alert'
 import {
   ApiError,
@@ -10,6 +10,7 @@ import {
   saveBlob,
 } from '../../../lib/api'
 import type {
+  AcademicSession,
   CredentialRow,
   ImportValidation,
   PasswordRecipeField,
@@ -55,6 +56,15 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
     jobId: string
     rows: CredentialRow[]
   } | null>(null)
+  const [sessionId, setSessionId] = useState('')
+
+  const sessionsQuery = useQuery({
+    queryKey: ['academic', 'sessions', schoolId],
+    queryFn: () =>
+      apiFetch<{ sessions: AcademicSession[] }>(`/schools/${schoolId}/academic/sessions`),
+  })
+  const sessions = sessionsQuery.data?.sessions ?? []
+  const effectiveSessionId = sessionId || sessions[0]?.id || ''
 
   function resetMessages() {
     setError(null)
@@ -99,6 +109,10 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
       setError('Choose at least one field for the initial password recipe.')
       return
     }
+    if (!effectiveSessionId) {
+      setError('Choose the session the students should be enrolled into.')
+      return
+    }
     if (!file) {
       setError('Choose the completed Excel file to validate.')
       return
@@ -108,6 +122,7 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
     try {
       const formData = new FormData()
       formData.append('file', file)
+      formData.append('sessionId', effectiveSessionId)
       formData.append('passwordFields', JSON.stringify(passwordFields))
       const result = await apiUpload<ImportValidation>(`${base}/import/validate`, formData)
       setValidation(result)
@@ -134,6 +149,7 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
         {
           method: 'POST',
           body: {
+            sessionId: effectiveSessionId,
             fileName: validatedFileName,
             passwordFields,
             rows: validation.rows.map((row) => ({
@@ -141,6 +157,7 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
               admissionNo: row.admissionNo,
               fullName: row.fullName,
               className: row.className,
+              email: row.email ?? '',
               phone: row.phone ?? '',
               gender: row.gender ?? '',
               dateOfBirth: row.dateOfBirth ?? '',
@@ -220,8 +237,9 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
               Download the Excel template
             </h2>
             <p className="mt-xs font-body text-body-sm text-on-surface-variant">
-              Columns: Admission No, Full Name, Class, Phone, Gender, Date of Birth, Guardian Name,
-              Guardian Phone. Match class names to your Academic setup.
+              Columns: Admission No, Full Name, Class, Email, Phone, Gender, Date of Birth,
+              Guardian Name, Guardian Phone. Uploads are enrolled into one selected session; an
+              existing student can be added to another session without duplicating their identity.
             </p>
           </div>
           <button
@@ -244,6 +262,29 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
           Choose the fields that compose each student&apos;s initial password, then upload the
           completed workbook. Nothing is saved until you commit.
         </p>
+
+        <label className="mt-lg flex max-w-md flex-col gap-xs">
+          <span className="font-label text-label-md text-on-surface">Import session</span>
+          <select
+            value={effectiveSessionId}
+            onChange={(event) => {
+              setSessionId(event.target.value)
+              setValidation(null)
+              setValidatedFileName(null)
+            }}
+            className="h-11 w-full rounded-xl border border-outline-variant bg-surface px-md font-body text-body-md text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
+          >
+            {sessions.length === 0 && <option value="">No sessions yet</option>}
+            {sessions.map((session) => (
+              <option key={session.id} value={session.id}>
+                {session.name} ({session.type === 'LESSON' ? 'Lesson' : 'Main'})
+              </option>
+            ))}
+          </select>
+          <span className="font-body text-body-sm text-on-surface-variant">
+            Every imported row is enrolled into this session. Classes must exist in this session.
+          </span>
+        </label>
 
         <div className="mt-lg">
           <PasswordRecipePicker
@@ -335,6 +376,11 @@ export function ImportPanel({ schoolId }: { schoolId: string }) {
                     <span className="font-body text-body-sm text-on-surface-variant">
                       {row.classLabel ?? row.className ?? 'No class'}
                     </span>
+                    {row.email && (
+                      <span className="font-body text-body-sm text-on-surface-variant">
+                        {row.email}
+                      </span>
+                    )}
                     {row.dateOfBirth && (
                       <span className="font-body text-body-sm text-on-surface-variant">
                         DOB {formatDateOnly(row.dateOfBirth)}

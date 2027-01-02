@@ -25,7 +25,7 @@ type ModuleLink = {
   label: string
   icon: (props: { className?: string }) => React.JSX.Element
   to: string
-  module?: 'admissions' | 'fees' | 'results' | 'announcements'
+  module?: 'admissions' | 'sessionsFees' | 'results' | 'announcements'
 }
 
 const CORE_LINKS: ModuleLink[] = [
@@ -36,7 +36,7 @@ const CORE_LINKS: ModuleLink[] = [
 
 const PAID_MODULE_LINKS: ModuleLink[] = [
   { label: 'Admissions', icon: IconAdmissions, to: '/admin/admissions', module: 'admissions' },
-  { label: 'Fees', icon: IconFees, to: '/admin/fees', module: 'fees' },
+  { label: 'Sessions & School Fees', icon: IconFees, to: '/admin/fees', module: 'sessionsFees' },
   { label: 'Results', icon: IconResults, to: '/admin/results', module: 'results' },
   { label: 'Notices', icon: IconNotices, to: '/admin/announcements', module: 'announcements' },
 ]
@@ -61,7 +61,7 @@ function pageLabelFor(pathname: string): string {
   if (pathname.startsWith('/admin/academics')) return 'Academic setup'
   if (pathname.startsWith('/admin/students')) return 'Students'
   if (pathname.startsWith('/admin/staff')) return 'Staff'
-  if (pathname.startsWith('/admin/fees')) return 'Fees'
+  if (pathname.startsWith('/admin/fees')) return 'Sessions & School Fees'
   if (pathname.startsWith('/admin/announcements')) return 'Announcements'
   if (pathname.startsWith('/admin/results')) return 'Results'
   if (pathname.startsWith('/admin/admissions')) return 'Admissions'

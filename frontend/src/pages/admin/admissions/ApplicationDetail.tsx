@@ -206,6 +206,7 @@ export function ApplicationDetail({
                 <DetailRow label="Guardian phone" value={application.guardianPhone} />
                 <DetailRow label="Date of birth" value={application.dateOfBirth} />
                 <DetailRow label="Gender" value={application.gender} />
+                <DetailRow label="Session" value={application.session?.name} />
                 <DetailRow label="Class applied" value={application.classApplied?.label} />
                 <DetailRow label="Address" value={application.address} />
               </dl>

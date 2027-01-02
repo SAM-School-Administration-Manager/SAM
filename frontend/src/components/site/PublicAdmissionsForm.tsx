@@ -6,6 +6,7 @@ import { currentHost } from '../../lib/host'
 import type { PublicAdmissionsConfig, PublicAdmissionSubmitResponse } from '../../lib/types'
 
 type FormState = {
+  sessionId: string
   applicantName: string
   applicantEmail: string
   applicantPhone: string
@@ -18,6 +19,7 @@ type FormState = {
 }
 
 const EMPTY_FORM: FormState = {
+  sessionId: '',
   applicantName: '',
   applicantEmail: '',
   applicantPhone: '',
@@ -113,11 +115,17 @@ export function PublicAdmissionsForm({
     setFieldErrors({})
 
     const localErrors: Record<string, string> = {}
+    if (!form.sessionId) localErrors.sessionId = 'Select the session you are applying into'
     if (form.applicantName.trim().length < 2) {
       localErrors.applicantName = 'Full name must be at least 2 characters'
     }
-    if (form.applicantEmail.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.applicantEmail.trim())) {
+    if (!form.applicantEmail.trim()) {
+      localErrors.applicantEmail = 'Email address is required'
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.applicantEmail.trim())) {
       localErrors.applicantEmail = 'Enter a valid email address'
+    }
+    if (!form.applicantPhone.trim()) {
+      localErrors.applicantPhone = 'Phone number is required'
     }
     if (Object.keys(localErrors).length > 0) {
       setFieldErrors(localErrors)
@@ -128,12 +136,13 @@ export function PublicAdmissionsForm({
     try {
       const body: Record<string, unknown> = {
         host: currentHost(),
+        sessionId: form.sessionId,
         applicantName: form.applicantName.trim(),
+        applicantEmail: form.applicantEmail.trim(),
+        applicantPhone: form.applicantPhone.trim(),
       }
       if (schoolSlug) body.schoolSlug = schoolSlug
       const optionalFields = [
-        'applicantEmail',
-        'applicantPhone',
         'guardianName',
         'guardianPhone',
         'dateOfBirth',
@@ -196,7 +205,9 @@ export function PublicAdmissionsForm({
     )
   }
 
-  const classArms = configQuery.data?.classArms ?? []
+  const sessions = configQuery.data?.sessions ?? []
+  const selectedSession = sessions.find((session) => session.id === form.sessionId)
+  const classArms = selectedSession?.classArms ?? []
 
   return (
     <form
@@ -220,6 +231,32 @@ export function PublicAdmissionsForm({
       {error && <Alert>{error}</Alert>}
 
       <div className="grid grid-cols-1 gap-md md:grid-cols-2">
+        <div className="flex flex-col gap-xs md:col-span-2">
+          <label htmlFor="admissions-sessionId" className="font-label text-label-md text-on-surface">
+            Session applying into<span className="text-error"> *</span>
+          </label>
+          <select
+            id="admissions-sessionId"
+            name="sessionId"
+            value={form.sessionId}
+            onChange={(event) => {
+              setField('sessionId', event.target.value)
+              setField('classAppliedId', '')
+            }}
+            aria-invalid={fieldErrors.sessionId ? true : undefined}
+            className={`${fieldClass} ${inputBorder(fieldErrors.sessionId)}`}
+          >
+            <option value="">Select session</option>
+            {sessions.map((session) => (
+              <option key={session.id} value={session.id}>
+                {session.name} ({session.type === 'LESSON' ? 'Lesson' : 'Main'})
+              </option>
+            ))}
+          </select>
+          {fieldErrors.sessionId && (
+            <p className="font-body text-body-sm text-error">{fieldErrors.sessionId}</p>
+          )}
+        </div>
         {renderField('applicantName', "Applicant's full name", {
           required: true,
           placeholder: 'Full name',
@@ -227,11 +264,13 @@ export function PublicAdmissionsForm({
         })}
         {renderField('applicantEmail', 'Email address', {
           type: 'email',
+          required: true,
           placeholder: 'name@example.com',
           error: fieldErrors.applicantEmail,
         })}
         {renderField('applicantPhone', 'Phone number', {
           type: 'tel',
+          required: true,
           placeholder: '08012345678',
           error: fieldErrors.applicantPhone,
         })}
@@ -283,8 +322,9 @@ export function PublicAdmissionsForm({
             onChange={(event) => setField('classAppliedId', event.target.value)}
             aria-invalid={fieldErrors.classAppliedId ? true : undefined}
             className={`${fieldClass} ${inputBorder(fieldErrors.classAppliedId)}`}
+            disabled={!form.sessionId}
           >
-            <option value="">Select class</option>
+            <option value="">{form.sessionId ? 'Select class' : 'Select a session first'}</option>
             {classArms.map((arm) => (
               <option key={arm.id} value={arm.id}>
                 {arm.label}

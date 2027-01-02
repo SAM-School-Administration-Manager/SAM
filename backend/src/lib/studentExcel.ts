@@ -5,6 +5,7 @@ export const IMPORT_COLUMNS = [
   { key: 'admissionNo', header: 'Admission No', width: 18 },
   { key: 'fullName', header: 'Full Name', width: 28 },
   { key: 'className', header: 'Class', width: 16 },
+  { key: 'email', header: 'Email', width: 28 },
   { key: 'phone', header: 'Phone', width: 18 },
   { key: 'gender', header: 'Gender', width: 12 },
   { key: 'dateOfBirth', header: 'Date of Birth', width: 16 },
@@ -19,12 +20,21 @@ export type StudentImportRow = {
   admissionNo: string
   fullName: string
   className: string
+  email: string
   phone: string
   gender: string
   dateOfBirth: string
   guardianName: string
   guardianPhone: string
 }
+
+const REQUIRED_IMPORT_COLUMNS: ImportColumnKey[] = [
+  'admissionNo',
+  'fullName',
+  'className',
+  'email',
+  'phone',
+]
 
 function normalizeHeader(value: string): string {
   return value.trim().toLowerCase().replace(/[\s_-]+/g, '')
@@ -51,7 +61,6 @@ function dateCellText(cell: ExcelJS.Cell): string {
   const value = cell.value
   if (value instanceof Date) return value.toISOString().slice(0, 10)
   if (typeof value === 'number' && Number.isFinite(value)) {
-    // Excel serial date (1900 date system).
     const utcMillis = Math.round((value - 25569) * 86400 * 1000)
     const date = new Date(utcMillis)
     if (!Number.isNaN(date.getTime())) return date.toISOString().slice(0, 10)
@@ -82,6 +91,7 @@ export async function buildImportTemplateWorkbook(): Promise<Buffer> {
     admissionNo: 'SAM/2026/001',
     fullName: 'Ada Obi',
     className: 'JSS 1 A',
+    email: 'ada.obi@example.com',
     phone: '08012345678',
     gender: 'Female',
     dateOfBirth: '2012-09-14',
@@ -92,6 +102,7 @@ export async function buildImportTemplateWorkbook(): Promise<Buffer> {
     admissionNo: 'SAM/2026/002',
     fullName: 'Tunde Ade',
     className: 'JSS 1 A',
+    email: 'tunde.ade@example.com',
     phone: '08023456789',
     gender: 'Male',
     dateOfBirth: '2012-03-02',
@@ -104,13 +115,14 @@ export async function buildImportTemplateWorkbook(): Promise<Buffer> {
   const lines = [
     'How to use this template',
     '',
-    '1. Enter one student per row on the Students sheet. Required columns: Admission No, Full Name, Class.',
-    '2. Class must match a class/arm already created in Academic setup (for example JSS 1 A, or SSS 2 Science).',
-    '3. Phone is optional and becomes the student announcement/recovery channel. Use Nigerian (080...) or international (+...) format.',
-    '4. Date of Birth should be a date cell or text in YYYY-MM-DD format. Gender and guardian details are optional.',
-    '5. Initial passwords are generated from the fields you choose during the import after upload. The combination must be at least 8 characters.',
-    '6. Do not add or rename columns in the Students sheet. Delete the sample rows before uploading.',
-    '7. Students log in at their school web address (for example school.localhost) with their Admission No and initial password, then must change password and verify an announcement channel.',
+    '1. Enter one student per row on the Students sheet. Required columns: Admission No, Full Name, Class, Email, Phone.',
+    '2. The import is done into the selected session. Class must match a class/arm already created in that session (for example JSS 1 A).',
+    '3. Email and Phone are compulsory. Email receives the fee RRR notification and Phone receives the SMS slip link.',
+    '4. If an admission number already exists in the school and is not yet enrolled in the selected session, the existing student identity is enrolled into this session without creating a duplicate.',
+    '5. Date of Birth should be a date cell or text in YYYY-MM-DD format. Gender and guardian details are optional.',
+    '6. Initial passwords are generated from the fields you choose during the import after upload. The combination must be at least 8 characters.',
+    '7. Do not add or rename columns in the Students sheet. Delete the sample rows before uploading.',
+    '8. Students log in at their school web address with their Admission No and initial password, then must change password and verify an announcement channel.',
   ]
   for (const line of lines) {
     instructions.addRow([line])
@@ -146,7 +158,7 @@ export async function parseStudentImportWorkbook(buffer: Buffer): Promise<Studen
   })
 
   const missing = IMPORT_COLUMNS.filter(
-    (column) => ['admissionNo', 'fullName', 'className'].includes(column.key) && !columnIndexes.has(column.key),
+    (column) => REQUIRED_IMPORT_COLUMNS.includes(column.key) && !columnIndexes.has(column.key),
   ).map((column) => column.header)
   if (missing.length > 0) {
     throw new AppError(
@@ -168,6 +180,7 @@ export async function parseStudentImportWorkbook(buffer: Buffer): Promise<Studen
       admissionNo: read('admissionNo'),
       fullName: read('fullName'),
       className: read('className'),
+      email: read('email'),
       phone: read('phone'),
       gender: read('gender'),
       dateOfBirth: columnIndexes.has('dateOfBirth')

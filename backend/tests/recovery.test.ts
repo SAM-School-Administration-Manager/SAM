@@ -68,6 +68,7 @@ async function createStudentUser(
       schoolId: admin.activeSchool.id,
       userId: user.id,
       admissionNo: options.admissionNo,
+      phone: '+2348012345678',
     },
   })
   let channel: Awaited<ReturnType<typeof addVerifiedChannel>>['channel'] | null = null

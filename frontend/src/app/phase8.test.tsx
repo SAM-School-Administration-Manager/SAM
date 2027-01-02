@@ -229,14 +229,14 @@ const MODULE_ACTIVATION_NOTE =
   'Paid module activation is paused until final module prices and academic period dates are configured.'
 
 function makeModuleAccess(
-  active?: Partial<Record<'results' | 'fees' | 'announcements' | 'admissions', {
+  active?: Partial<Record<'results' | 'sessionsFees' | 'announcements' | 'admissions', {
     endsAt?: string | null
     note?: string | null
   }>>,
 ): SchoolModulesOverview {
   const catalog = [
     { key: 'results', name: 'Results', description: 'Grading, term results and printable report cards.' },
-    { key: 'fees', name: 'Fees', description: 'Fee schedules, student invoices and online collection.' },
+    { key: 'sessionsFees', name: 'Sessions & School Fees', description: 'Session-scoped classes, enrollment, term fee schedules and Remita collection.' },
     { key: 'announcements', name: 'Announcements', description: 'School notices delivered to the right audience.' },
     { key: 'admissions', name: 'Admissions', description: 'Online applications and an applicant review pipeline.' },
   ] as const
@@ -293,7 +293,7 @@ function makeDetailResponse(
         status: 'VERIFIED',
       },
     ],
-    stats: { students: 42, staff: 6, invoices: 18, announcements: 4 },
+    stats: { students: 42, staff: 6, studentFees: 18, feeSchedules: 3, announcements: 4 },
     recentAuditLogs: [
       {
         id: 'audit-1',
@@ -696,7 +696,7 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
         website: true,
         timetable: false,
         results: overview.modules.find((module) => module.key === 'results')?.enabled ?? false,
-        fees: overview.modules.find((module) => module.key === 'fees')?.enabled ?? false,
+        sessionsFees: overview.modules.find((module) => module.key === 'sessionsFees')?.enabled ?? false,
         announcements:
           overview.modules.find((module) => module.key === 'announcements')?.enabled ?? false,
         admissions:
@@ -714,11 +714,17 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
         return jsonResponse(detail)
       }
       if (
+        request.path === '/api/platform/schools/school-1/fees/schedules' &&
+        request.method === 'GET'
+      ) {
+        return jsonResponse({ schedules: [] })
+      }
+      if (
         request.path === '/api/platform/schools/school-1/modules/grant' &&
         request.method === 'POST'
       ) {
         const body = request.body as {
-          moduleKey: 'results' | 'fees' | 'announcements' | 'admissions'
+          moduleKey: 'results' | 'sessionsFees' | 'announcements' | 'admissions'
           endsAt: string
           reason?: string
         }
@@ -791,7 +797,7 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
     expect(screen.queryByRole('checkbox', { name: /Fees & payments/i })).not.toBeInTheDocument()
 
     // Grant complimentary access to a module for a chosen period.
-    await browser.selectOptions(screen.getByLabelText('Module'), 'fees')
+    await browser.selectOptions(screen.getByLabelText('Module'), 'sessionsFees')
     await browser.type(screen.getByLabelText('Ends'), '2027-06-30')
     await browser.type(screen.getByLabelText('Reason / note'), 'Pilot')
     await browser.click(screen.getByRole('button', { name: 'Grant access' }))
@@ -803,29 +809,29 @@ describe('phase 8 — platform admin console, hardening and exports', () => {
           request.method === 'POST',
       )
       expect(call?.body).toEqual({
-        moduleKey: 'fees',
+        moduleKey: 'sessionsFees',
         endsAt: expectedEndsAt,
         reason: 'Pilot',
       })
     })
     expect(await screen.findByText('Complimentary module access granted.')).toBeInTheDocument()
     expect(
-      await screen.findByRole('button', { name: 'Revoke Fees' }),
+      await screen.findByRole('button', { name: 'Revoke Sessions & School Fees' }),
     ).toBeInTheDocument()
 
     // Revoke the grant early.
-    await browser.click(screen.getByRole('button', { name: 'Revoke Fees' }))
+    await browser.click(screen.getByRole('button', { name: 'Revoke Sessions & School Fees' }))
     await waitFor(() => {
       const call = requests.find(
         (request) =>
-          request.path === '/api/platform/schools/school-1/modules/fees/revoke' &&
+          request.path === '/api/platform/schools/school-1/modules/sessionsFees/revoke' &&
           request.method === 'POST',
       )
       expect(call?.body).toEqual({ reason: 'Revoked by platform admin' })
     })
     expect(await screen.findByText('Module access revoked.')).toBeInTheDocument()
     await waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Revoke Fees' })).not.toBeInTheDocument(),
+      expect(screen.queryByRole('button', { name: 'Revoke Sessions & School Fees' })).not.toBeInTheDocument(),
     )
 
     // Comp subscription.

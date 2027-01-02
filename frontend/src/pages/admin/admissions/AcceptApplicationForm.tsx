@@ -35,6 +35,9 @@ export function AcceptApplicationForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [copied, setCopied] = useState(false)
   const [result, setResult] = useState<AcceptAdmissionResponse | null>(null)
+  const eligibleClasses = application.sessionId
+    ? classes.filter((arm) => !arm.sessionId || arm.sessionId === application.sessionId)
+    : classes
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -193,7 +196,7 @@ export function AcceptApplicationForm({
             className={inputClass}
           >
             <option value="">No class assigned</option>
-            {classes.map((arm) => (
+            {eligibleClasses.map((arm) => (
               <option key={arm.id} value={arm.id}>
                 {arm.label}
               </option>

@@ -38,15 +38,29 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
   })
   expect(res.status).toBe(201)
   const admin = res.body as AdminSession
-  await grantTestModules(admin.activeSchool.id, ['results', 'fees'])
+  await grantTestModules(admin.activeSchool.id, ['results', 'sessionsFees'])
   return admin
 }
 
-async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+async function createSession(admin: AdminSession, name = '2025/2026') {
+  const res = await request(app)
+    .post(`${base(admin)}/academic/sessions`)
+    .set(auth(admin.accessToken))
+    .send({ name })
+  expect(res.status).toBe(201)
+  return res.body as { id: string; name: string }
+}
+
+async function createClass(
+  admin: AdminSession,
+  sessionId: string,
+  level = 'JSS 1',
+  arm = 'A',
+) {
   const res = await request(app)
     .post(`${base(admin)}/academic/classes`)
     .set(auth(admin.accessToken))
-    .send({ level, arm })
+    .send({ sessionId, level, arm })
   expect(res.status).toBe(201)
   return res.body as { id: string; level: string; arm: string }
 }
@@ -62,6 +76,8 @@ async function createStudent(
       admissionNo: input.admissionNo,
       fullName: input.fullName,
       classArmId: input.classArmId,
+      email: `${input.admissionNo.toLowerCase()}@students.example.com`,
+      phone: '+2348012345678',
       passwordFields: ['admissionNo', 'fullName'],
     })
   expect(res.status).toBe(201)
@@ -78,7 +94,8 @@ function parseJsonBody(res: request.Response): Record<string, any> {
 describe('Phase 8 — exports', () => {
   it('exports students Excel, site JSON (including drafts) and a full safe school bundle', async () => {
     const admin = await createAdmin()
-    const classArm = await createClass(admin)
+    const session = await createSession(admin)
+    const classArm = await createClass(admin, session.id)
     const studentA = await createStudent(admin, {
       admissionNo: 'EXP001',
       fullName: 'Ada Student',
@@ -209,18 +226,14 @@ describe('Phase 8 — exports', () => {
 
   it('exports report cards and fee payments workbooks with validation and audits', async () => {
     const admin = await createAdmin()
-    const classA = await createClass(admin, 'JSS 1', 'A')
-    const classB = await createClass(admin, 'JSS 2', 'A')
+    const session = await createSession(admin)
+    const classA = await createClass(admin, session.id, 'JSS 1', 'A')
+    const classB = await createClass(admin, session.id, 'JSS 2', 'A')
 
-    const sessionRes = await request(app)
-      .post(`${base(admin)}/academic/sessions`)
-      .set(auth(admin.accessToken))
-      .send({ name: '2025/2026' })
-    expect(sessionRes.status).toBe(201)
     const termRes = await request(app)
       .post(`${base(admin)}/academic/terms`)
       .set(auth(admin.accessToken))
-      .send({ sessionId: sessionRes.body.id, name: 'First Term', isCurrent: true })
+      .send({ sessionId: session.id, name: 'First Term', isCurrent: true })
     expect(termRes.status).toBe(201)
     const termId = termRes.body.id as string
 
@@ -340,35 +353,50 @@ describe('Phase 8 — exports', () => {
     expect(noSummaries.body.error.code).toBe('RESULT_NOT_AVAILABLE')
 
     // Fee payments export
-    const feeItem = await testPrisma.feeItem.create({
-      data: { schoolId: admin.activeSchool.id, name: 'Tuition', amount: 25000, termId },
+    const schedule = await testPrisma.termFeeSchedule.create({
+      data: {
+        schoolId: admin.activeSchool.id,
+        termId,
+        classArmId: classA.id,
+        amount: 25000,
+        status: 'PUBLISHED',
+        publishedAt: new Date(),
+      },
     })
-    const invoice = await testPrisma.invoice.create({
+    const termFee = await testPrisma.studentTermFee.create({
       data: {
         schoolId: admin.activeSchool.id,
         studentId: student.id,
         termId,
-        total: 25000,
-        status: 'PAID',
-        lines: {
-          create: [{ feeItemId: feeItem.id, description: 'Tuition', amount: 25000 }],
-        },
+        classArmId: classA.id,
+        scheduleId: schedule.id,
+        amount: 25000,
       },
     })
-    await testPrisma.payment.create({
+    const rrr = await testPrisma.feeRrr.create({
       data: {
         schoolId: admin.activeSchool.id,
-        invoiceId: invoice.id,
         studentId: student.id,
+        studentTermFeeId: termFee.id,
+        rrr: 'RRR-EXP-0001',
+        orderId: 'ORD-EXP-0001',
         amount: 25000,
-        method: 'CASH',
-        providerRef: 'MAN-EXPORT-001',
-        reference: 'CASH-REF-1',
-        status: 'SUCCESS',
+        status: 'PAID',
+        slipToken: 'slip-exp-0001',
         paidAt: new Date(),
-        recordedBy: admin.user.id,
+      },
+    })
+    await testPrisma.feePayment.create({
+      data: {
+        schoolId: admin.activeSchool.id,
+        studentId: student.id,
+        studentTermFeeId: termFee.id,
+        feeRrrId: rrr.id,
+        rrr: rrr.rrr,
+        amount: 25000,
+        status: 'SUCCESS',
         receiptNo: 'RCPT-EXP-0001',
-        note: 'Paid at bursary',
+        paidAt: new Date(),
       },
     })
 
@@ -390,21 +418,12 @@ describe('Phase 8 — exports', () => {
     expect(paymentsSheet.rowCount).toBe(2)
     const paymentRow = paymentsSheet.getRow(2).values as Array<string | number | null>
     expect(paymentRow).toEqual(
-      expect.arrayContaining(['RCPT-EXP-0001', 'EXP101', 'Chidi Result', 25000]),
+      expect.arrayContaining(['RCPT-EXP-0001', 'EXP101', 'Chidi Result', 25000, 'RRR-EXP-0001']),
     )
     expect(
       await testPrisma.auditLog.findFirst({
         where: { schoolId: admin.activeSchool.id, action: 'fee.payments_exported' },
       }),
     ).toMatchObject({ actorUserId: admin.user.id, metadata: { count: 1 } })
-
-    // Existing invoices export still works
-    const invoicesRes = await request(app)
-      .get(`${base(admin)}/fees/invoices/export`)
-      .set(auth(admin.accessToken))
-      .buffer(true)
-      .parse(binaryParser)
-    expect(invoicesRes.status).toBe(200)
-    expect((invoicesRes.body as Buffer).subarray(0, 2).toString()).toBe('PK')
   })
 })

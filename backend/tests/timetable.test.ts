@@ -25,20 +25,29 @@ function auth(token: string) {
   return { Authorization: `Bearer ${token}` }
 }
 
-async function createClass(admin: AdminSession, level: string, arm = 'A') {
+async function createSession(admin: AdminSession) {
   const res = await request(app)
-    .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
     .set(auth(admin.accessToken))
-    .send({ level, arm })
+    .send({ name: '2026/2027' })
   expect(res.status).toBe(201)
   return res.body as { id: string }
 }
 
-async function createSubject(admin: AdminSession, name: string) {
+async function createClass(admin: AdminSession, sessionId: string, level: string, arm = 'A') {
+  const res = await request(app)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
+    .set(auth(admin.accessToken))
+    .send({ sessionId, level, arm })
+  expect(res.status).toBe(201)
+  return res.body as { id: string; sessionId: string }
+}
+
+async function createSubject(admin: AdminSession, sessionId: string, name: string) {
   const res = await request(app)
     .post(`/api/schools/${admin.activeSchool.id}/academic/subjects`)
     .set(auth(admin.accessToken))
-    .send({ name })
+    .send({ sessionId, name })
   expect(res.status).toBe(201)
   return res.body as { id: string }
 }
@@ -64,12 +73,20 @@ async function createStudent(admin: AdminSession, email: string, classArmId: str
   await testPrisma.membership.create({
     data: { userId: user.id, schoolId: admin.activeSchool.id, role: 'STUDENT' },
   })
+  const classArm = await testPrisma.classArm.findUniqueOrThrow({ where: { id: classArmId } })
   await testPrisma.studentProfile.create({
     data: {
       schoolId: admin.activeSchool.id,
       userId: user.id,
       admissionNo: `STU-${email}`,
-      classArmId,
+      phone: '+2348012345678',
+      enrollments: {
+        create: {
+          schoolId: admin.activeSchool.id,
+          sessionId: classArm.sessionId,
+          classArmId,
+        },
+      },
     },
   })
   const now = new Date()
@@ -101,8 +118,9 @@ describe('Phase 6 — timetable (hidden/disabled)', () => {
     const admin = await signup('admin@example.com', 'Oak Ridge School')
     const schoolId = admin.activeSchool.id
     const base = `/api/schools/${schoolId}`
-    const classArm = await createClass(admin, 'JSS 1', 'A')
-    const subject = await createSubject(admin, 'Mathematics')
+    const session = await createSession(admin)
+    const classArm = await createClass(admin, session.id, 'JSS 1', 'A')
+    const subject = await createSubject(admin, session.id, 'Mathematics')
     const teacher = await createStaff(admin, 'teacher@example.com', 'Mr Ade')
     const student = await createStudent(admin, 'student@example.com', classArm.id)
 

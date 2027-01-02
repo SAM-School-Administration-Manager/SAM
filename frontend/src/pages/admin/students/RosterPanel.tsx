@@ -7,7 +7,13 @@ import {
   errorDetails as apiErrorDetails,
   fieldErrorsFrom,
 } from '../../../lib/api'
-import type { ClassArm, CredentialRow, PasswordRecipeField, Student } from '../../../lib/types'
+import type {
+  AcademicSession,
+  ClassArm,
+  CredentialRow,
+  PasswordRecipeField,
+  Student,
+} from '../../../lib/types'
 import { CredentialSlips } from './CredentialSlips'
 import { PasswordRecipePicker } from './PasswordRecipePicker'
 import {
@@ -22,6 +28,7 @@ type StudentFormState = {
   admissionNo: string
   fullName: string
   classArmId: string
+  email: string
   phone: string
   gender: string
   dateOfBirth: string
@@ -33,6 +40,7 @@ const EMPTY_FORM: StudentFormState = {
   admissionNo: '',
   fullName: '',
   classArmId: '',
+  email: '',
   phone: '',
   gender: '',
   dateOfBirth: '',
@@ -41,7 +49,8 @@ const EMPTY_FORM: StudentFormState = {
 }
 
 function classLabelOf(classArm: ClassArm): string {
-  return classArm.arm ? `${classArm.level} ${classArm.arm}` : classArm.level
+  const label = classArm.arm ? `${classArm.level} ${classArm.arm}` : classArm.level
+  return classArm.session?.name ? `${classArm.session.name} · ${label}` : label
 }
 
 function formFromStudent(student: Student): StudentFormState {
@@ -49,6 +58,7 @@ function formFromStudent(student: Student): StudentFormState {
     admissionNo: student.admissionNo,
     fullName: student.fullName,
     classArmId: student.classArmId ?? '',
+    email: student.email ?? '',
     phone: student.phone ?? '',
     gender: student.gender ?? '',
     dateOfBirth: student.dateOfBirth ?? '',
@@ -63,12 +73,14 @@ function StudentFields({
   errors,
   classes,
   onChange,
+  mode = 'create',
 }: {
   idPrefix: string
   form: StudentFormState
   errors: Record<string, string>
   classes: ClassArm[]
   onChange: (next: StudentFormState) => void
+  mode?: 'create' | 'edit'
 }) {
   const field = (key: keyof StudentFormState) => ({
     id: `${idPrefix}-${key}`,
@@ -97,19 +109,31 @@ function StudentFields({
         )}
       </label>
       <label className="flex flex-col gap-xs">
-        <span className="font-label text-label-md text-on-surface">Class</span>
-        <select {...field('classArmId')} className={fieldClass('classArmId')}>
-          <option value="">Unassigned</option>
-          {classes.map((item) => (
-            <option key={item.id} value={item.id}>
-              {classLabelOf(item)}
-            </option>
-          ))}
-        </select>
-        {errors.classArmId && (
-          <span className="font-body text-body-sm text-error">{errors.classArmId}</span>
-        )}
+        <span className="font-label text-label-md text-on-surface">Email</span>
+        <input
+          {...field('email')}
+          type="email"
+          placeholder="student@example.com"
+          className={fieldClass('email')}
+        />
+        {errors.email && <span className="font-body text-body-sm text-error">{errors.email}</span>}
       </label>
+      {mode === 'create' && (
+        <label className="flex flex-col gap-xs">
+          <span className="font-label text-label-md text-on-surface">Class arm (session enrollment)</span>
+          <select {...field('classArmId')} className={fieldClass('classArmId')}>
+            <option value="">Select class arm</option>
+            {classes.map((item) => (
+              <option key={item.id} value={item.id}>
+                {classLabelOf(item)}
+              </option>
+            ))}
+          </select>
+          {errors.classArmId && (
+            <span className="font-body text-body-sm text-error">{errors.classArmId}</span>
+          )}
+        </label>
+      )}
       <label className="flex flex-col gap-xs">
         <span className="font-label text-label-md text-on-surface">Phone number</span>
         <input
@@ -199,6 +223,17 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
     credentials: CredentialRow[]
   } | null>(null)
   const [loadingSlips, setLoadingSlips] = useState<string | null>(null)
+  const [enrollingFor, setEnrollingFor] = useState<string | null>(null)
+  const [enrollSessionId, setEnrollSessionId] = useState('')
+  const [enrollClassArmId, setEnrollClassArmId] = useState('')
+  const [enrollBusy, setEnrollBusy] = useState(false)
+
+  const sessionsQuery = useQuery({
+    queryKey: ['academic', 'sessions', schoolId],
+    queryFn: () =>
+      apiFetch<{ sessions: AcademicSession[] }>(`/schools/${schoolId}/academic/sessions`),
+  })
+  const sessions = sessionsQuery.data?.sessions ?? []
 
   const params = new URLSearchParams()
   if (search) params.set('search', search)
@@ -260,12 +295,13 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
         body: {
           admissionNo: createForm.admissionNo.trim(),
           fullName: createForm.fullName.trim(),
-          classArmId: createForm.classArmId || null,
+          classArmId: createForm.classArmId,
+          email: createForm.email.trim(),
           phone: createForm.phone.trim(),
-          gender: createForm.gender.trim(),
-          dateOfBirth: createForm.dateOfBirth.trim(),
-          guardianName: createForm.guardianName.trim(),
-          guardianPhone: createForm.guardianPhone.trim(),
+          gender: createForm.gender.trim() || undefined,
+          dateOfBirth: createForm.dateOfBirth.trim() || undefined,
+          guardianName: createForm.guardianName.trim() || undefined,
+          guardianPhone: createForm.guardianPhone.trim() || undefined,
           passwordFields,
         },
       })
@@ -301,7 +337,7 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
         body: {
           admissionNo: editForm.admissionNo.trim(),
           fullName: editForm.fullName.trim(),
-          classArmId: editForm.classArmId || null,
+          email: editForm.email.trim(),
           phone: editForm.phone.trim(),
           gender: editForm.gender.trim(),
           dateOfBirth: editForm.dateOfBirth.trim(),
@@ -403,6 +439,31 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
       handleApiError(err, 'Could not load the credentials. Try again.')
     } finally {
       setLoadingSlips(null)
+    }
+  }
+
+  async function handleEnroll(event: FormEvent<HTMLFormElement>, student: Student) {
+    event.preventDefault()
+    resetMessages()
+    if (!enrollSessionId || !enrollClassArmId) {
+      setError('Choose a session and class arm to enroll this student.')
+      return
+    }
+    setEnrollBusy(true)
+    try {
+      await apiFetch(`${base}/${student.id}/enroll`, {
+        method: 'PATCH',
+        body: { sessionId: enrollSessionId, classArmId: enrollClassArmId },
+      })
+      setNotice(`${student.fullName} enrolled in the selected session.`)
+      setEnrollingFor(null)
+      setEnrollSessionId('')
+      setEnrollClassArmId('')
+      await invalidateStudents()
+    } catch (err) {
+      handleApiError(err, 'Could not enroll the student.')
+    } finally {
+      setEnrollBusy(false)
     }
   }
 
@@ -585,6 +646,7 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
                     >
                       <StudentFields
                         idPrefix={`edit-student-${student.id}`}
+                        mode="edit"
                         form={editForm}
                         errors={editErrors}
                         classes={classes}
@@ -633,7 +695,7 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
                           </span>
                         </div>
                         <p className="mt-xs flex flex-wrap gap-x-md gap-y-xs font-body text-body-sm text-on-surface-variant">
-                          <span>Class: {student.classLabel ?? 'Unassigned'}</span>
+                          <span>Email: {student.email ?? '—'}</span>
                           <span>Phone: {student.phone ?? '—'}</span>
                           <span>Guardian: {student.guardianName ?? '—'}</span>
                           {student.guardianPhone && <span>{student.guardianPhone}</span>}
@@ -641,8 +703,32 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
                             <span>Born: {formatDateOnly(student.dateOfBirth)}</span>
                           )}
                         </p>
+                        <p className="mt-xs flex flex-wrap gap-x-md gap-y-xs font-body text-body-sm text-on-surface-variant">
+                          <span>Enrollments:</span>
+                          {(student.enrollments ?? []).length === 0 ? (
+                            <span>None yet</span>
+                          ) : (
+                            (student.enrollments ?? []).map((enrollment) => (
+                              <span key={enrollment.id}>
+                                {enrollment.session.name}: {enrollment.classLabel ?? '—'}
+                              </span>
+                            ))
+                          )}
+                        </p>
                       </div>
                       <div className="flex flex-wrap gap-xs">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            resetMessages()
+                            setEnrollingFor(enrollingFor === student.id ? null : student.id)
+                            setEnrollSessionId('')
+                            setEnrollClassArmId('')
+                          }}
+                          className={`${smallButtonClass} border border-primary/50 text-primary hover:bg-surface-container-low`}
+                        >
+                          {enrollingFor === student.id ? 'Close enroll' : 'Enroll in session'}
+                        </button>
                         <button
                           type="button"
                           onClick={() => startEdit(student)}
@@ -680,6 +766,52 @@ export function RosterPanel({ schoolId, classes }: { schoolId: string; classes: 
                         </button>
                       </div>
                     </div>
+                    {enrollingFor === student.id && (
+                      <form
+                        onSubmit={(event) => void handleEnroll(event, student)}
+                        className="mt-md flex flex-wrap items-end gap-sm border-t border-outline-variant/60 pt-md"
+                      >
+                        <label className="flex min-w-[180px] flex-1 flex-col gap-xs">
+                          <span className="font-label text-label-sm text-on-surface-variant">Session</span>
+                          <select
+                            value={enrollSessionId}
+                            onChange={(event) => {
+                              setEnrollSessionId(event.target.value)
+                              setEnrollClassArmId('')
+                            }}
+                            className={inputClass}
+                          >
+                            <option value="">Select session</option>
+                            {sessions.map((session) => (
+                              <option key={session.id} value={session.id}>
+                                {session.name} ({session.type === 'LESSON' ? 'Lesson' : 'Main'})
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="flex min-w-[180px] flex-1 flex-col gap-xs">
+                          <span className="font-label text-label-sm text-on-surface-variant">Class arm</span>
+                          <select
+                            value={enrollClassArmId}
+                            onChange={(event) => setEnrollClassArmId(event.target.value)}
+                            className={inputClass}
+                            disabled={!enrollSessionId}
+                          >
+                            <option value="">Select class arm</option>
+                            {classes
+                              .filter((item) => item.sessionId === enrollSessionId)
+                              .map((item) => (
+                                <option key={item.id} value={item.id}>
+                                  {item.level} {item.arm}
+                                </option>
+                              ))}
+                          </select>
+                        </label>
+                        <button type="submit" disabled={enrollBusy} className={primaryButtonClass}>
+                          {enrollBusy ? 'Enrolling…' : 'Enroll'}
+                        </button>
+                      </form>
+                    )}
                   </li>
                 ),
               )}

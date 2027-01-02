@@ -23,7 +23,8 @@ export type AnnouncementActor = {
 
 const announcementInclude = {
   author: { select: { id: true, name: true, email: true } },
-  classArm: { select: { id: true, level: true, arm: true } },
+  session: { select: { id: true, name: true, type: true } },
+  classArm: { select: { id: true, sessionId: true, level: true, arm: true } },
 } as const
 
 type AnnouncementWithRelations = Prisma.AnnouncementGetPayload<{
@@ -86,6 +87,8 @@ function serializeAnnouncement(
     authorName: announcement.author.name,
     authorEmail: announcement.author.email,
     scope: announcement.scope,
+    sessionId: announcement.sessionId,
+    session: announcement.session,
     classArmId: announcement.classArmId,
     classArm: announcement.classArm
       ? {
@@ -143,10 +146,25 @@ async function validateTarget(
   schoolId: string,
   actor: AnnouncementActor,
   scope: 'SCHOOL' | 'CLASS' | 'STAFF',
+  sessionIdInput: string | null | undefined,
   classArmId: string | null | undefined,
-): Promise<string | null> {
-  if (scope !== 'CLASS') {
-    return null
+): Promise<{ sessionId: string | null; classArmId: string | null }> {
+  if (scope === 'STAFF') {
+    return { sessionId: null, classArmId: null }
+  }
+  if (!sessionIdInput) {
+    throw validationError('sessionId', 'Select a session for student announcements')
+  }
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionIdInput, schoolId },
+    select: { id: true },
+  })
+  if (!session) {
+    throw validationError('sessionId', 'Session not found in this school')
+  }
+
+  if (scope === 'SCHOOL') {
+    return { sessionId: session.id, classArmId: null }
   }
   if (!classArmId) {
     throw validationError('classArmId', 'Select a class for class announcements')
@@ -154,10 +172,13 @@ async function validateTarget(
 
   const classArm = await prisma.classArm.findFirst({
     where: { id: classArmId, schoolId },
-    select: { id: true },
+    select: { id: true, sessionId: true },
   })
   if (!classArm) {
     throw validationError('classArmId', 'Class not found in this school')
+  }
+  if (classArm.sessionId !== session.id) {
+    throw validationError('classArmId', 'Class does not belong to the selected session')
   }
 
   if (actor.role === 'STAFF') {
@@ -174,7 +195,7 @@ async function validateTarget(
     }
   }
 
-  return classArm.id
+  return { sessionId: session.id, classArmId: classArm.id }
 }
 
 export async function listAnnouncements(schoolId: string, query: ListAnnouncementsQuery) {
@@ -182,6 +203,7 @@ export async function listAnnouncements(schoolId: string, query: ListAnnouncemen
     schoolId,
     ...(query.scope ? { scope: query.scope } : {}),
     ...(query.status ? { status: query.status } : {}),
+    ...(query.sessionId ? { sessionId: query.sessionId } : {}),
     ...(query.classArmId ? { classArmId: query.classArmId } : {}),
     ...(query.authorId ? { authorId: query.authorId } : {}),
     ...(query.search
@@ -247,10 +269,13 @@ export async function listAssignedClasses(schoolId: string, actor: AnnouncementA
   if (actor.role === 'SCHOOL_ADMIN') {
     const classes = await prisma.classArm.findMany({
       where: { schoolId },
+      include: { session: { select: { id: true, name: true, type: true } } },
       orderBy: [{ level: 'asc' }, { arm: 'asc' }],
     })
     return classes.map((classArm) => ({
       id: classArm.id,
+      sessionId: classArm.sessionId,
+      session: classArm.session,
       level: classArm.level,
       arm: classArm.arm,
       label: formatClassLabel(classArm.level, classArm.arm),
@@ -259,7 +284,7 @@ export async function listAssignedClasses(schoolId: string, actor: AnnouncementA
 
   const assignments = await prisma.teachingAssignment.findMany({
     where: { schoolId, staffUserId: actor.userId },
-    include: { classArm: true },
+    include: { classArm: { include: { session: { select: { id: true, name: true, type: true } } } } },
     distinct: ['classArmId'],
   })
   return assignments
@@ -267,6 +292,8 @@ export async function listAssignedClasses(schoolId: string, actor: AnnouncementA
     .sort((a, b) => `${a.level} ${a.arm}`.localeCompare(`${b.level} ${b.arm}`))
     .map((classArm) => ({
       id: classArm.id,
+      sessionId: classArm.sessionId,
+      session: classArm.session,
       level: classArm.level,
       arm: classArm.arm,
       label: formatClassLabel(classArm.level, classArm.arm),
@@ -279,14 +306,32 @@ export async function listFeed(schoolId: string, actor: AnnouncementActor, query
   if (actor.role === 'STUDENT') {
     const profile = await prisma.studentProfile.findUnique({
       where: { userId: actor.userId },
-      select: { schoolId: true, classArmId: true },
+      select: {
+        schoolId: true,
+        enrollments: { select: { sessionId: true, classArmId: true } },
+      },
     })
-    const classArmId = profile?.schoolId === schoolId ? profile.classArmId : null
+    const enrollments = profile?.schoolId === schoolId ? profile.enrollments : []
     audienceFilter = {
-      OR: [
-        { scope: 'SCHOOL' },
-        ...(classArmId ? [{ scope: 'CLASS' as const, classArmId }] : []),
-      ],
+      OR: enrollments.flatMap((enrollment) => [
+        { scope: 'SCHOOL' as const, sessionId: enrollment.sessionId },
+        {
+          scope: 'CLASS' as const,
+          sessionId: enrollment.sessionId,
+          classArmId: enrollment.classArmId,
+        },
+      ]),
+    }
+    if (enrollments.length === 0) {
+      return {
+        announcements: [],
+        pagination: {
+          page: query.page,
+          pageSize: query.pageSize,
+          total: 0,
+          totalPages: 1,
+        },
+      }
     }
   } else if (actor.role === 'STAFF') {
     const assignments = await prisma.teachingAssignment.findMany({
@@ -371,7 +416,13 @@ export async function createAnnouncement(
     throw new AppError(403, 'FORBIDDEN', 'Teachers can only post class announcements')
   }
 
-  const classArmId = await validateTarget(schoolId, actor, input.scope, input.classArmId)
+  const target = await validateTarget(
+    schoolId,
+    actor,
+    input.scope,
+    input.sessionId,
+    input.classArmId,
+  )
 
   const created = await prisma.$transaction(async (tx) => {
     const announcement = await tx.announcement.create({
@@ -379,7 +430,8 @@ export async function createAnnouncement(
         schoolId,
         authorId: actor.userId,
         scope: input.scope,
-        classArmId,
+        sessionId: target.sessionId,
+        classArmId: target.classArmId,
         subject: input.subject ?? null,
         title: input.title,
         body: input.body,
@@ -395,7 +447,11 @@ export async function createAnnouncement(
       action: 'announcement.created',
       targetType: 'Announcement',
       targetId: announcement.id,
-      metadata: { scope: announcement.scope, classArmId: announcement.classArmId },
+      metadata: {
+        scope: announcement.scope,
+        sessionId: announcement.sessionId,
+        classArmId: announcement.classArmId,
+      },
     })
     return announcement
   })
@@ -426,14 +482,20 @@ export async function updateAnnouncement(
     throw new AppError(403, 'FORBIDDEN', 'You can only edit your own announcements')
   }
 
-  const targetChanged = input.scope !== undefined || input.classArmId !== undefined
+  const targetChanged =
+    input.scope !== undefined ||
+    input.sessionId !== undefined ||
+    input.classArmId !== undefined
   const nextScope = input.scope ?? existing.scope
+  const requestedSessionId =
+    input.sessionId !== undefined ? input.sessionId : existing.sessionId
   const requestedClassArmId =
     input.classArmId !== undefined ? input.classArmId : existing.classArmId
 
   if (
     existing.status === 'PUBLISHED' &&
     (nextScope !== existing.scope ||
+      (nextScope !== 'STAFF' && requestedSessionId !== existing.sessionId) ||
       (nextScope === 'CLASS' && requestedClassArmId !== existing.classArmId))
   ) {
     throw new AppError(
@@ -446,9 +508,18 @@ export async function updateAnnouncement(
     throw new AppError(403, 'FORBIDDEN', 'Teachers can only post class announcements')
   }
 
+  let nextSessionId = existing.sessionId
   let nextClassArmId = existing.classArmId
   if (targetChanged) {
-    nextClassArmId = await validateTarget(schoolId, actor, nextScope, requestedClassArmId)
+    const target = await validateTarget(
+      schoolId,
+      actor,
+      nextScope,
+      requestedSessionId,
+      requestedClassArmId,
+    )
+    nextSessionId = target.sessionId
+    nextClassArmId = target.classArmId
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -456,7 +527,7 @@ export async function updateAnnouncement(
       where: { id: existing.id },
       data: {
         ...(input.scope !== undefined ? { scope: input.scope } : {}),
-        ...(targetChanged ? { classArmId: nextClassArmId } : {}),
+        ...(targetChanged ? { sessionId: nextSessionId, classArmId: nextClassArmId } : {}),
         ...(input.subject !== undefined ? { subject: input.subject ?? null } : {}),
         ...(input.title !== undefined ? { title: input.title } : {}),
         ...(input.body !== undefined ? { body: input.body } : {}),
@@ -516,6 +587,7 @@ export async function deleteAnnouncement(
       metadata: {
         title: existing.title,
         scope: existing.scope,
+        sessionId: existing.sessionId,
         classArmId: existing.classArmId,
         status: existing.status,
       },
@@ -532,6 +604,7 @@ async function resolvePublishRecipients(
   tx: Prisma.TransactionClient,
   schoolId: string,
   scope: 'SCHOOL' | 'CLASS' | 'STAFF',
+  sessionId: string | null,
   classArmId: string | null,
 ): Promise<TargetRecipient[]> {
   if (scope === 'STAFF') {
@@ -541,24 +614,35 @@ async function resolvePublishRecipients(
     })
     return staff.map((membership) => ({ userId: membership.userId, role: 'STAFF' as const }))
   }
+  if (!sessionId) {
+    throw validationError('sessionId', 'Select a session for student announcements')
+  }
+  if (scope === 'CLASS' && !classArmId) {
+    throw validationError('classArmId', 'Select a class for class announcements')
+  }
+  const targetClassArmId = scope === 'CLASS' ? classArmId : undefined
 
-  const students = await tx.studentProfile.findMany({
+  const enrollments = await tx.studentEnrollment.findMany({
     where: {
       schoolId,
-      status: 'ACTIVE',
-      ...(scope === 'CLASS' ? { classArmId } : {}),
-      user: {
-        memberships: {
-          some: { schoolId, role: 'STUDENT', status: 'ACTIVE' },
+      sessionId,
+      ...(targetClassArmId ? { classArmId: targetClassArmId } : {}),
+      student: {
+        status: 'ACTIVE',
+        user: {
+          memberships: {
+            some: { schoolId, role: 'STUDENT', status: 'ACTIVE' },
+          },
         },
       },
     },
-    select: { userId: true },
+    select: { student: { select: { userId: true } } },
   })
 
   const unique = new Map<string, TargetRecipient>()
-  for (const student of students) {
-    unique.set(student.userId, { userId: student.userId, role: 'STUDENT' })
+  for (const enrollment of enrollments) {
+    const userId = enrollment.student.userId
+    unique.set(userId, { userId, role: 'STUDENT' })
   }
   return Array.from(unique.values())
 }
@@ -587,7 +671,13 @@ export async function publishAnnouncement(
     return serializeAnnouncement(existing, counts.get(existing.id) ?? emptyCounts())
   }
 
-  await validateTarget(schoolId, actor, existing.scope, existing.classArmId)
+  await validateTarget(
+    schoolId,
+    actor,
+    existing.scope,
+    existing.sessionId,
+    existing.classArmId,
+  )
 
   const result = await prisma.$transaction(async (tx) => {
     const publishedAt = new Date()
@@ -612,6 +702,7 @@ export async function publishAnnouncement(
       tx,
       schoolId,
       existing.scope,
+      existing.sessionId,
       existing.classArmId,
     )
     const roleByUserId = new Map(recipients.map((recipient) => [recipient.userId, recipient.role]))
@@ -670,6 +761,7 @@ export async function publishAnnouncement(
         payload: {
           announcementId: existing.id,
           scope: existing.scope,
+          sessionId: existing.sessionId,
           classArmId: existing.classArmId,
           title: existing.title,
           body: existing.body,
@@ -713,6 +805,7 @@ export async function publishAnnouncement(
         payload: {
           announcementId: existing.id,
           scope: existing.scope,
+          sessionId: existing.sessionId,
           classArmId: existing.classArmId,
           title: existing.title,
           body: existing.body,
@@ -746,6 +839,7 @@ export async function publishAnnouncement(
       targetId: existing.id,
       metadata: {
         scope: existing.scope,
+        sessionId: existing.sessionId,
         classArmId: existing.classArmId,
         recipientCount: recipients.length,
         outboxCount: allRows.length,
@@ -905,14 +999,26 @@ export async function getAnnouncement(
   if (actor.role === 'STUDENT') {
     const profile = await prisma.studentProfile.findUnique({
       where: { userId: actor.userId },
-      select: { schoolId: true, classArmId: true },
+      select: {
+        schoolId: true,
+        enrollments: { select: { sessionId: true, classArmId: true } },
+      },
     })
     const canView =
       existing.status === 'PUBLISHED' &&
-      (existing.scope === 'SCHOOL' ||
-        (existing.scope === 'CLASS' &&
-          profile?.schoolId === schoolId &&
-          profile.classArmId === existing.classArmId))
+      profile?.schoolId === schoolId &&
+      (existing.scope === 'SCHOOL'
+        ? Boolean(
+            existing.sessionId &&
+              profile.enrollments.some((item) => item.sessionId === existing.sessionId),
+          )
+        : existing.scope === 'CLASS'
+          ? profile.enrollments.some(
+              (item) =>
+                item.sessionId === existing.sessionId &&
+                item.classArmId === existing.classArmId,
+            )
+          : false)
     if (!canView) {
       throw new AppError(404, 'ANNOUNCEMENT_NOT_FOUND', 'Announcement not found')
     }

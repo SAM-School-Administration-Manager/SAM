@@ -32,7 +32,7 @@ async function signup(email = 'site-admin@example.com', schoolName = 'Oak Ridge 
   })
   expect(res.status).toBe(201)
   const admin = res.body as AdminSession
-  await grantTestModules(admin.activeSchool.id, 'announcements')
+  await grantTestModules(admin.activeSchool.id, ['announcements', 'sessionsFees'])
   return admin
 }
 
@@ -436,11 +436,15 @@ describe('Phase 5 — public site, page builder and domains', () => {
     expect(profile.body.school.theme.primaryColor).toBe('#123456')
     expect(profile.body.school.settings.motto).toBe('Excellence')
 
+    const session = await testPrisma.academicSession.create({
+      data: { schoolId: admin.activeSchool.id, name: '2026/2027', type: 'MAIN', feesEnabled: true },
+    })
     await testPrisma.announcement.create({
       data: {
         schoolId: admin.activeSchool.id,
         authorId: admin.user.id,
         scope: 'SCHOOL',
+        sessionId: session.id,
         status: 'PUBLISHED',
         isPublic: true,
         title: 'Public Notice',
@@ -453,6 +457,7 @@ describe('Phase 5 — public site, page builder and domains', () => {
         schoolId: admin.activeSchool.id,
         authorId: admin.user.id,
         scope: 'SCHOOL',
+        sessionId: session.id,
         status: 'PUBLISHED',
         isPublic: false,
         title: 'Internal Notice',

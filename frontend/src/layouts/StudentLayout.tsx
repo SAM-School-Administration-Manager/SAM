@@ -59,7 +59,7 @@ export function StudentLayout() {
             <NavLink to="/student" end className={navLinkClass}>
               Home
             </NavLink>
-            {activeSchool.modules?.fees && (
+            {activeSchool.modules?.sessionsFees && (
               <NavLink to="/student/fees" className={navLinkClass}>
                 Fees
               </NavLink>

@@ -19,14 +19,14 @@ export type SchoolSummary = {
 
 export type SchoolModules = {
   results: boolean
-  fees: boolean
+  sessionsFees: boolean
   announcements: boolean
   admissions: boolean
   timetable: boolean
   website: boolean
 }
 
-export type PaidModuleKey = 'results' | 'fees' | 'announcements' | 'admissions'
+export type PaidModuleKey = 'results' | 'sessionsFees' | 'announcements' | 'admissions'
 
 export type SchoolModuleAccess = {
   key: PaidModuleKey
@@ -65,10 +65,6 @@ export type SchoolSettings = {
   secondaryColor?: string
   mgtEmails?: string[]
   resultsFeeGating?: boolean
-  paystackSubaccountCode?: string
-  paystackSubaccountName?: string
-  paystackBankName?: string
-  paystackAccountNumber?: string
   [key: string]: unknown
 }
 
@@ -98,16 +94,21 @@ export type AcademicSession = {
   id: string
   schoolId: string
   name: string
+  type: 'MAIN' | 'LESSON'
+  feesEnabled: boolean
   startsAt: string | null
   endsAt: string | null
   terms: Term[]
+  _count?: { studentEnrollments: number }
 }
 
 export type ClassArm = {
   id: string
   schoolId: string
+  sessionId: string
   level: string
   arm: string
+  session?: { id: string; name: string; type: 'MAIN' | 'LESSON' }
   createdAt: string
   updatedAt: string
 }
@@ -115,8 +116,10 @@ export type ClassArm = {
 export type Subject = {
   id: string
   schoolId: string
+  sessionId: string
   name: string
   code: string | null
+  session?: { id: string; name: string; type: 'MAIN' | 'LESSON' }
   createdAt: string
   updatedAt: string
 }
@@ -172,6 +175,17 @@ export type PasswordRecipeField =
   | 'guardianName'
   | 'guardianPhone'
 
+export type StudentEnrollment = {
+  id: string
+  sessionId: string
+  session: { id: string; name: string; type: 'MAIN' | 'LESSON'; feesEnabled: boolean }
+  classArmId: string
+  classArm: { id: string; level: string; arm: string }
+  classLabel: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export type Student = {
   id: string
   userId: string
@@ -184,6 +198,7 @@ export type Student = {
   guardianName: string | null
   guardianPhone: string | null
   status: 'ACTIVE' | 'INACTIVE'
+  enrollments: StudentEnrollment[]
   classArmId: string | null
   classArm: { id: string; level: string; arm: string } | null
   classLabel: string | null
@@ -201,11 +216,13 @@ export type ValidatedImportRow = {
   className: string
   classArmId: string | null
   classLabel: string | null
+  email: string
   phone: string | null
   gender: string | null
   dateOfBirth: string | null
   guardianName: string | null
   guardianPhone: string | null
+  existingStudentId: string | null
   valid: boolean
   errors: ImportRowIssue[]
 }
@@ -337,6 +354,8 @@ export type Announcement = {
   authorName: string
   authorEmail: string | null
   scope: AnnouncementScope
+  sessionId: string | null
+  session: { id: string; name: string; type: 'MAIN' | 'LESSON' } | null
   classArmId: string | null
   classArm: AnnouncementClassArm | null
   classLabel: string | null
@@ -377,6 +396,8 @@ export type AnnouncementListResponse = {
 
 export type AssignedClass = {
   id: string
+  sessionId: string
+  session?: { id: string; name: string; type: 'MAIN' | 'LESSON' }
   level: string
   arm: string
   label: string
@@ -638,120 +659,127 @@ export type StudentTermsResponse = {
   } | null
 }
 
-export type InvoiceStatus = 'UNPAID' | 'PARTIAL' | 'PAID'
-export type PaymentMethod = 'PAYSTACK' | 'CASH' | 'TRANSFER'
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED'
+export type FeeScheduleStatus = 'DRAFT' | 'PUBLISHED'
 
-export type FeeItemRef = {
-  id: string
-  name: string
-}
-
-export type FeeItemTerm = {
-  id: string
-  name: string
-  sessionId: string
-  sessionName: string
-}
-
-export type FeeItemClassArm = {
-  id: string
-  level: string
-  arm: string
-  label: string
-}
-
-export type FeeItem = {
+export type FeeSchedule = {
   id: string
   schoolId: string
-  name: string
+  termId: string
+  classArmId: string
   amount: number
-  termId: string | null
-  classArmId: string | null
-  dueDate: string | null
+  status: FeeScheduleStatus
+  publishedAt: string | null
+  publishedById: string | null
+  publishedBy: { id: string; name: string } | null
+  term: {
+    id: string
+    name: string
+    startsAt: string | null
+    endsAt: string | null
+    isCurrent: boolean
+    sessionId: string
+    sessionName: string
+    sessionType: 'MAIN' | 'LESSON'
+    feesEnabled: boolean
+  }
+  classArm: { id: string; level: string; arm: string; label: string }
+  classLabel: string
   createdAt: string
   updatedAt: string
-  term: FeeItemTerm | null
-  classArm: FeeItemClassArm | null
-  classLabel: string | null
 }
 
-export type FeeItemListResponse = {
-  items: FeeItem[]
+export type FeeScheduleListResponse = {
+  schedules: FeeSchedule[]
 }
 
-export type InvoiceLine = {
-  id: string
-  feeItemId: string | null
-  description: string
-  amount: number
-  feeItem: FeeItemRef | null
-}
+export type FeeRrrStatus = 'ACTIVE' | 'PAID' | 'EXPIRED' | 'CANCELLED' | 'REPLACED'
 
-export type Payment = {
+export type FeeRrr = {
   id: string
   schoolId: string
-  invoiceId: string
   studentId: string
+  studentTermFeeId: string
+  rrr: string
+  orderId: string
   amount: number
-  method: PaymentMethod
-  providerRef: string
-  reference: string | null
-  status: PaymentStatus
+  status: FeeRrrStatus
+  provider: string
+  slipToken: string
+  slipPath: string
+  slipUrl: string
+  expiresAt: string | null
+  lastCheckedAt: string | null
   paidAt: string | null
-  recordedBy: string | null
-  receiptNo: string | null
-  note: string | null
   createdAt: string
   updatedAt: string
-  recordedByName?: string | null
 }
 
-export type Invoice = {
+export type FeePayment = {
+  id: string
+  schoolId: string
+  studentId: string
+  studentTermFeeId: string
+  feeRrrId: string
+  rrr: string
+  amount: number
+  status: 'SUCCESS'
+  receiptNo: string
+  paidAt: string
+  createdAt: string
+  updatedAt: string
+}
+
+export type StudentTermFee = {
   id: string
   schoolId: string
   studentId: string
   termId: string
-  total: number
-  status: InvoiceStatus
-  dueDate: string | null
+  classArmId: string
+  scheduleId: string
+  amount: number
   paid: number
-  balance: number
-  createdAt: string
-  updatedAt: string
+  outstanding: number
+  status: 'UNPAID' | 'PAID'
   student: {
     id: string
     userId: string
     admissionNo: string
     fullName: string
     email: string | null
-    classArmId: string | null
-    classLabel: string | null
+    phone: string | null
+    status: string
   }
   term: {
     id: string
     name: string
-    sessionId: string
-    sessionName: string
     startsAt: string | null
     endsAt: string | null
+    isCurrent: boolean
+    sessionId: string
+    sessionName: string
+    sessionType: 'MAIN' | 'LESSON'
+    feesEnabled: boolean
   }
-  lines: InvoiceLine[]
-  lineCount: number
-  payments: Payment[]
+  classArm: { id: string; level: string; arm: string; label: string }
+  classLabel: string
+  schedule: { id: string; amount: number; status: FeeScheduleStatus }
+  rrr: FeeRrr | null
+  rrrs: FeeRrr[]
+  payments: FeePayment[]
+  createdAt: string | null
+  updatedAt: string | null
 }
 
-export type InvoiceListResponse = {
-  invoices: Invoice[]
+export type StudentFeeListResponse = {
+  studentFees: StudentTermFee[]
   pagination: Pagination
 }
 
 export type FeesSummary = {
   counts: {
-    UNPAID: number
-    PARTIAL: number
-    PAID: number
     total: number
+    paid: number
+    unpaid: number
   }
   totals: {
     billed: number
@@ -760,32 +788,37 @@ export type FeesSummary = {
   }
 }
 
-export type GenerateInvoicesResult = {
-  created: number
-  skipped: number
-  total: number
-  skippedExisting: number
-  skippedNoItems: number
-  invoiceIds: string[]
+export type FeeRrrRequestResponse = {
+  rrr: FeeRrr
+  termFee: StudentTermFee
+  reused: boolean
 }
 
-export type ManualPaymentInput = {
-  amount: number
-  method: 'CASH' | 'TRANSFER'
-  reference?: string
-  note?: string
-  paidAt?: string
+export type FeePaymentResult = {
+  rrr: FeeRrr
+  payment: FeePayment
+  alreadyProcessed: boolean
 }
 
-export type ManualPaymentResult = {
-  payment: Payment
-  invoice: Invoice
+export type FeePaymentListItem = FeePayment & {
+  student: { id: string; admissionNo: string; fullName: string }
+  term: { id: string; name: string; sessionId: string; sessionName: string }
+  classArm: { id: string; level: string; arm: string; label: string }
+  classLabel: string
+  provider: string
 }
 
-export type StudentFeesPayment = Payment & {
-  invoiceId: string
+export type FeePaymentsListResponse = {
+  payments: FeePaymentListItem[]
+  pagination: Pagination
+}
+
+export type StudentFeesPayment = FeePayment & {
+  termId: string
   termName: string
+  sessionId: string
   sessionName: string
+  classLabel: string
 }
 
 export type StudentFeesResponse = {
@@ -793,46 +826,49 @@ export type StudentFeesResponse = {
     id: string
     admissionNo: string
     fullName: string
+    email: string | null
+    phone: string | null
   }
-  invoices: Invoice[]
+  enrollments: Array<{
+    id: string
+    sessionId: string
+    session: { id: string; name: string; type: 'MAIN' | 'LESSON'; feesEnabled: boolean }
+    classArmId: string
+    classArm: { id: string; level: string; arm: string }
+    classLabel: string
+  }>
+  termFees: StudentTermFee[]
   summary: {
-    invoiceCount: number
-    counts: {
-      UNPAID: number
-      PARTIAL: number
-      PAID: number
-    }
-    totals: {
-      billed: number
-      paid: number
-      outstanding: number
-    }
+    totalTerms: number
+    paidTerms: number
+    unpaidTerms: number
+    totals: { billed: number; paid: number; outstanding: number }
   }
   payments: StudentFeesPayment[]
-}
-
-export type PaystackInitializeResponse = {
-  authorizationUrl: string
-  reference: string
-  amount: number
-  accessCode: string | null
-  paymentId: string
-  provider: string
-  mock: boolean
-}
-
-export type PaystackVerifyResponse = {
-  status: 'SUCCESS' | 'FAILED' | 'PENDING'
-  alreadyProcessed: boolean
-  payment: Payment
-  invoice: Invoice
 }
 
 export type PaymentReceipt = {
   receiptNo: string
   issuedAt: string
-  payment: Payment
-  invoice: Invoice
+  payment: FeePayment & { provider: string }
+  student: {
+    id: string
+    admissionNo: string
+    fullName: string
+    email: string | null
+  }
+  term: {
+    id: string
+    name: string
+    sessionId: string
+    sessionName: string
+  }
+  classArm: {
+    id: string
+    level: string
+    arm: string
+    label: string
+  }
   school: {
     id: string
     name: string
@@ -841,6 +877,58 @@ export type PaymentReceipt = {
     address: string | null
     motto: string | null
   }
+}
+
+export type RemitaSettings = {
+  mode: 'MOCK' | 'LIVE'
+  configured: boolean
+  updatedAt: string | null
+}
+
+export type PublicFeesConfig = {
+  enabled: boolean
+  school: { name: string; slug: string }
+  sessions: Array<{
+    id: string
+    name: string
+    type: 'MAIN' | 'LESSON'
+    terms: Array<{
+      id: string
+      name: string
+      isCurrent: boolean
+      startsAt: string | null
+      endsAt: string | null
+    }>
+  }>
+}
+
+export type PublicFeeSlip = {
+  slipToken: string
+  slipUrl: string
+  rrr: string
+  amount: number
+  status: FeeRrrStatus
+  provider: string
+  mock: boolean
+  expiresAt: string | null
+  paidAt: string | null
+  createdAt: string
+  canMockPay: boolean
+  school: {
+    id: string
+    name: string
+    slug: string
+    logoUrl: string | null
+    address: string | null
+    motto: string | null
+    primaryColor?: string
+    secondaryColor?: string
+  }
+  student: { fullName: string; admissionNo: string }
+  session: { id: string; name: string; type: 'MAIN' | 'LESSON' }
+  term: { id: string; name: string; startsAt: string | null; endsAt: string | null }
+  classArm: { id: string; label: string }
+  payment: { receiptNo: string; amount: number; paidAt: string } | null
 }
 
 export type SiteBlockType =
@@ -1034,6 +1122,8 @@ export type AdmissionStatus = 'NEW' | 'UNDER_REVIEW' | 'ACCEPTED' | 'REJECTED' |
 
 export type AdmissionClassArm = {
   id: string
+  sessionId?: string
+  sessionName?: string
   level: string
   arm: string
   label: string
@@ -1052,6 +1142,8 @@ export type AdmissionApplication = {
   dateOfBirth: string | null
   gender: string | null
   address: string | null
+  sessionId: string | null
+  session: { id: string; name: string; type: 'MAIN' | 'LESSON' } | null
   classAppliedId: string | null
   classApplied: AdmissionClassArm | null
   answers: Record<string, AdmissionAnswer>
@@ -1079,10 +1171,21 @@ export type AdmissionsListResponse = {
   pagination: Pagination
 }
 
+export type PublicAdmissionSessionClassArm = AdmissionClassArm & {
+  sessionId: string
+  sessionName: string
+}
+
 export type PublicAdmissionsConfig = {
   schoolName: string
   admissionsEnabled: boolean
-  classArms: AdmissionClassArm[]
+  sessions: Array<{
+    id: string
+    name: string
+    type: 'MAIN' | 'LESSON'
+    classArms: AdmissionClassArm[]
+  }>
+  classArms: PublicAdmissionSessionClassArm[]
 }
 
 export type PublicAdmissionSubmitResponse = {
@@ -1411,7 +1514,8 @@ export type PlatformSchoolDetailResponse = {
   stats: {
     students: number
     staff: number
-    invoices: number
+    studentFees: number
+    feeSchedules: number
     announcements: number
   }
   recentAuditLogs: PlatformAuditLogEntry[]

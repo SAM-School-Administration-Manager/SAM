@@ -43,6 +43,8 @@ const envSchema = z.object({
   PAYSTACK_MODE: z.enum(['mock', 'live']).default('mock'),
   PAYSTACK_SECRET_KEY: z.string().min(1).default('sk_test_sam_dev_mock_secret'),
   PAYSTACK_BASE_URL: z.string().url().default('https://api.paystack.co'),
+  REMITA_CREDENTIALS_KEY: z.string().default(''),
+  REMITA_BASE_URL: z.string().url().default('https://login.remita.net'),
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
   S3_ENDPOINT: z.string().trim().default(''),
   S3_REGION: z.string().trim().default(''),
@@ -66,6 +68,8 @@ const envSchema = z.object({
   RATE_LIMIT_UPLOAD_WINDOW_MS: z.coerce.number().int().positive().default(60 * 1000),
   RATE_LIMIT_BILLING_MAX: z.coerce.number().int().positive().default(30),
   RATE_LIMIT_BILLING_WINDOW_MS: z.coerce.number().int().positive().default(60 * 1000),
+  RATE_LIMIT_FEE_REQUEST_MAX: z.coerce.number().int().positive().default(10),
+  RATE_LIMIT_FEE_REQUEST_WINDOW_MS: z.coerce.number().int().positive().default(10 * 60 * 1000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'silent']).default('info'),
   SENTRY_DSN: z.string().trim().default(''),
 })

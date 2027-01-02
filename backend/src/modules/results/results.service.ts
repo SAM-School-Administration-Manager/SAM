@@ -110,13 +110,23 @@ async function ensureClassAndTerm(schoolId: string, classArmId: string, termId: 
   if (!term) {
     throw new AppError(404, 'TERM_NOT_FOUND', 'Term not found')
   }
+  if (classArm.sessionId !== term.session.id) {
+    throw validationError('termId', 'Class does not belong to the session of the selected term')
+  }
   return { classArm, term }
 }
 
-async function ensureSubjectBelongsToSchool(schoolId: string, subjectId: string) {
+async function ensureSubjectBelongsToSchool(
+  schoolId: string,
+  subjectId: string,
+  sessionId?: string,
+) {
   const subject = await prisma.subject.findFirst({ where: { id: subjectId, schoolId } })
   if (!subject) {
     throw new AppError(404, 'SUBJECT_NOT_FOUND', 'Subject not found')
+  }
+  if (sessionId && subject.sessionId !== sessionId) {
+    throw validationError('subjectId', 'Subject does not belong to the session of this class')
   }
   return subject
 }
@@ -400,17 +410,21 @@ export async function getScoreGrid(
   query: GridQuery,
 ) {
   const { classArm, term } = await ensureClassAndTerm(schoolId, query.classArmId, query.termId)
-  const subject = await ensureSubjectBelongsToSchool(schoolId, query.subjectId)
+  const subject = await ensureSubjectBelongsToSchool(schoolId, query.subjectId, classArm.sessionId)
 
   if (actor.role === 'STAFF') {
     await assertTeacherAssigned(schoolId, actor.userId, query.classArmId, query.subjectId)
   }
 
-  const [students, components, scores, publication] = await Promise.all([
-    prisma.studentProfile.findMany({
-      where: { schoolId, classArmId: query.classArmId, status: 'ACTIVE' },
-      include: { user: { select: { name: true } } },
-      orderBy: [{ admissionNo: 'asc' }, { createdAt: 'asc' }],
+  const [enrollments, components, scores, publication] = await Promise.all([
+    prisma.studentEnrollment.findMany({
+      where: {
+        schoolId,
+        sessionId: term.session.id,
+        classArmId: query.classArmId,
+        student: { status: 'ACTIVE' },
+      },
+      include: { student: { include: { user: { select: { name: true } } } } },
     }),
     getComponents(schoolId),
     prisma.score.findMany({
@@ -432,6 +446,10 @@ export async function getScoreGrid(
       where: { classArmId_termId: { classArmId: query.classArmId, termId: query.termId } },
     }),
   ])
+
+  const students = enrollments
+    .map((enrollment) => enrollment.student)
+    .sort((a, b) => a.admissionNo.localeCompare(b.admissionNo))
 
   return {
     classArm: {
@@ -464,8 +482,8 @@ export async function saveScores(
   actor: ResultsActor,
   input: SaveScoresInput,
 ) {
-  await ensureClassAndTerm(schoolId, input.classArmId, input.termId)
-  await ensureSubjectBelongsToSchool(schoolId, input.subjectId)
+  const { classArm } = await ensureClassAndTerm(schoolId, input.classArmId, input.termId)
+  await ensureSubjectBelongsToSchool(schoolId, input.subjectId, classArm.sessionId)
 
   if (actor.role === 'STAFF') {
     await assertTeacherAssigned(schoolId, actor.userId, input.classArmId, input.subjectId)
@@ -489,11 +507,17 @@ export async function saveScores(
   }
 
   const studentIds = Array.from(new Set(input.scores.map((entry) => entry.studentId)))
-  const students = await prisma.studentProfile.findMany({
-    where: { schoolId, id: { in: studentIds } },
-    select: { id: true, classArmId: true, status: true },
+  const enrollments = await prisma.studentEnrollment.findMany({
+    where: {
+      schoolId,
+      sessionId: classArm.sessionId,
+      classArmId: input.classArmId,
+      studentId: { in: studentIds },
+      student: { status: 'ACTIVE' },
+    },
+    select: { studentId: true },
   })
-  const studentMap = new Map(students.map((student) => [student.id, student]))
+  const validStudentIds = new Set(enrollments.map((enrollment) => enrollment.studentId))
 
   const seenKeys = new Set<string>()
   const details: Array<{ path: string; message: string }> = []
@@ -505,8 +529,7 @@ export async function saveScores(
     }
     seenKeys.add(key)
 
-    const student = studentMap.get(entry.studentId)
-    if (!student || student.classArmId !== input.classArmId || student.status !== 'ACTIVE') {
+    if (!validStudentIds.has(entry.studentId)) {
       details.push({ path: `scores.${index}.studentId`, message: 'Student is not an active member of this class' })
     }
     const component = componentMap.get(entry.componentId)
@@ -709,11 +732,19 @@ async function computeClassResults(schoolId: string, classArmId: string, termId:
   if (!classArm) throw new AppError(404, 'CLASS_NOT_FOUND', 'Class not found')
   if (!term) throw new AppError(404, 'TERM_NOT_FOUND', 'Term not found')
 
-  const [students, subjects, scores] = await Promise.all([
-    prisma.studentProfile.findMany({
-      where: { schoolId, classArmId, status: 'ACTIVE' },
-      include: { user: { select: { name: true } } },
-      orderBy: [{ admissionNo: 'asc' }, { createdAt: 'asc' }],
+  if (classArm.sessionId !== term.session.id) {
+    throw validationError('termId', 'Class does not belong to the session of the selected term')
+  }
+
+  const [enrollments, subjects, scores] = await Promise.all([
+    prisma.studentEnrollment.findMany({
+      where: {
+        schoolId,
+        sessionId: term.session.id,
+        classArmId,
+        student: { status: 'ACTIVE' },
+      },
+      include: { student: { include: { user: { select: { name: true } } } } },
     }),
     subjectIds.length > 0
       ? prisma.subject.findMany({
@@ -726,6 +757,10 @@ async function computeClassResults(schoolId: string, classArmId: string, termId:
       select: { studentId: true, subjectId: true, componentId: true, value: true },
     }),
   ])
+
+  const students = enrollments
+    .map((enrollment) => enrollment.student)
+    .sort((a, b) => a.admissionNo.localeCompare(b.admissionNo))
 
   const bands: GradeBandLike[] = scheme
     ? scheme.bands.map((band) => ({
@@ -1162,10 +1197,8 @@ async function buildReportCard(schoolId: string, summaryId: string) {
       id: summary.student.id,
       admissionNo: summary.student.admissionNo,
       fullName: summary.student.user.name,
-      classArmId: summary.student.classArmId,
-      classLabel: summary.student.classArmId
-        ? formatClassLabel(summary.classArm.level, summary.classArm.arm)
-        : null,
+      classArmId: summary.classArmId,
+      classLabel: formatClassLabel(summary.classArm.level, summary.classArm.arm),
     },
     classArm: {
       id: summary.classArm.id,
@@ -1233,7 +1266,7 @@ export async function getReportCardForAdmin(
 async function getStudentProfileForUser(schoolId: string, userId: string) {
   const profile = await prisma.studentProfile.findFirst({
     where: { schoolId, userId },
-    select: { id: true, classArmId: true, admissionNo: true },
+    select: { id: true, admissionNo: true },
   })
   if (!profile) {
     throw new AppError(404, 'STUDENT_PROFILE_NOT_FOUND', 'Student profile not found for this school')
@@ -1330,7 +1363,7 @@ export async function getStudentResult(schoolId: string, userId: string, termId:
     select: { settings: true },
   })
   const settings = asRecord(school?.settings)
-  if (settings.resultsFeeGating === true && (await getEffectiveModules(schoolId)).fees) {
+  if (settings.resultsFeeGating === true && (await getEffectiveModules(schoolId)).sessionsFees) {
     const balance = await feeStatusService.getOutstandingBalance(schoolId, profile.id, termId)
     if (balance > 0) {
       throw new AppError(

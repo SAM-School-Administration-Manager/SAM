@@ -28,7 +28,8 @@ import type {
 type Db = Prisma.TransactionClient | PrismaClient
 
 const applicationInclude = {
-  classApplied: { select: { id: true, level: true, arm: true } },
+  session: { select: { id: true, name: true, type: true } },
+  classApplied: { select: { id: true, sessionId: true, level: true, arm: true } },
   reviewedBy: { select: { id: true, name: true } },
   convertedStudent: {
     select: { id: true, userId: true, admissionNo: true, user: { select: { name: true } } },
@@ -132,6 +133,8 @@ function serializeApplication(application: ApplicationWithRelations) {
     dateOfBirth: application.dateOfBirth ? application.dateOfBirth.toISOString().slice(0, 10) : null,
     gender: application.gender,
     address: application.address,
+    sessionId: application.sessionId,
+    session: application.session,
     classAppliedId: application.classAppliedId,
     classApplied: application.classApplied
       ? {
@@ -170,15 +173,35 @@ async function getApplicationForSchool(schoolId: string, applicationId: string) 
   return application
 }
 
-async function assertClassArm(schoolId: string, classArmId: string | null | undefined) {
-  if (classArmId === undefined || classArmId === null) return
+async function assertClassArm(
+  schoolId: string,
+  classArmId: string | null | undefined,
+  sessionId?: string | null,
+  path = 'classAppliedId',
+) {
+  if (classArmId === undefined || classArmId === null) return null
   const classArm = await prisma.classArm.findFirst({
     where: { id: classArmId, schoolId },
-    select: { id: true },
+    select: { id: true, sessionId: true, level: true, arm: true },
   })
   if (!classArm) {
-    throw validationError([{ path: 'classAppliedId', message: 'Class not found in this school' }])
+    throw validationError([{ path, message: 'Class not found in this school' }])
   }
+  if (sessionId && classArm.sessionId !== sessionId) {
+    throw validationError([{ path, message: 'Class does not belong to the selected session' }])
+  }
+  return classArm
+}
+
+async function assertSession(schoolId: string, sessionId: string) {
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionId, schoolId },
+    select: { id: true, name: true, type: true },
+  })
+  if (!session) {
+    throw validationError([{ path: 'sessionId', message: 'Session not found in this school' }])
+  }
+  return session
 }
 
 async function linkPhoneChannel(
@@ -245,6 +268,7 @@ export async function validatePublicAdmissionInput(
   guardianPhone: string | null
   dateOfBirth: Date | null
   classArm: { id: string; level: string; arm: string } | null
+  session: { id: string; name: string; type: string } | null
 }> {
   const issues: Array<{ path: string; message: string }> = []
   const applicantPhone =
@@ -260,15 +284,41 @@ export async function validatePublicAdmissionInput(
   if (dobResult.error) {
     issues.push({ path: 'dateOfBirth', message: dobResult.error })
   }
+  const sessionId = typeof input.sessionId === 'string' ? input.sessionId : ''
+  let session: { id: string; name: string; type: string } | null = null
+  if (!sessionId) {
+    issues.push({ path: 'sessionId', message: 'Session is required' })
+  } else {
+    session = await prisma.academicSession.findFirst({
+      where: { id: sessionId, schoolId },
+      select: { id: true, name: true, type: true },
+    })
+    if (!session) {
+      issues.push({ path: 'sessionId', message: 'Session not found in this school' })
+    }
+  }
   const classAppliedId = typeof input.classAppliedId === 'string' ? input.classAppliedId : null
   const classArm = classAppliedId
     ? await prisma.classArm.findFirst({
         where: { id: classAppliedId, schoolId },
-        select: { id: true, level: true, arm: true },
+        select: { id: true, sessionId: true, level: true, arm: true },
       })
     : null
   if (classAppliedId && !classArm) {
     issues.push({ path: 'classAppliedId', message: 'Class not found in this school' })
+  } else if (classArm && session && classArm.sessionId !== session.id) {
+    issues.push({ path: 'classAppliedId', message: 'Class does not belong to the selected session' })
+  }
+  const applicantEmail =
+    typeof input.applicantEmail === 'string' ? input.applicantEmail.trim().toLowerCase() : ''
+  if (applicantEmail) {
+    const existingEmail = await prisma.user.findFirst({
+      where: { email: { equals: applicantEmail, mode: 'insensitive' } },
+      select: { id: true },
+    })
+    if (existingEmail) {
+      issues.push({ path: 'applicantEmail', message: 'Email is already in use by another user' })
+    }
   }
   return {
     issues,
@@ -276,6 +326,7 @@ export async function validatePublicAdmissionInput(
     guardianPhone,
     dateOfBirth: dobResult.value,
     classArm,
+    session,
   }
 }
 
@@ -288,7 +339,7 @@ export async function submitPublicAdmission(
   if (validation.issues.length > 0) {
     throw validationError(validation.issues)
   }
-  const { applicantPhone, guardianPhone, dateOfBirth, classArm } = validation
+  const { applicantPhone, guardianPhone, dateOfBirth, classArm, session } = validation
 
   const answers = (input.answers ?? {}) as Prisma.InputJsonValue
   const application = await prisma.$transaction(async (tx) => {
@@ -303,6 +354,7 @@ export async function submitPublicAdmission(
         dateOfBirth,
         gender: input.gender ?? null,
         address: input.address ?? null,
+        sessionId: session?.id ?? input.sessionId,
         classAppliedId: input.classAppliedId ?? null,
         answers,
         status: 'NEW',
@@ -342,6 +394,7 @@ export async function submitPublicAdmission(
             `Applicant: ${input.applicantName}`,
             `Email: ${input.applicantEmail ?? '—'}`,
             `Phone: ${applicantPhone ?? '—'}`,
+            `Session: ${session?.name ?? '—'}`,
             `Class applied: ${classLabel ?? '—'}`,
             `Review in the portal: ${baseUrl}/admin/admissions`,
           ].join('\n'),
@@ -350,6 +403,7 @@ export async function submitPublicAdmission(
             applicantName: input.applicantName,
             applicantEmail: input.applicantEmail ?? null,
             applicantPhone,
+            sessionId: session?.id ?? input.sessionId,
             classAppliedId: input.classAppliedId ?? null,
           },
           dedupeKey: `admissions:${created.id}:mgt:${email}`,
@@ -380,20 +434,42 @@ export async function getPublicAdmissionsConfig(schoolSlug: string) {
     throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
   }
   const admissionsEnabled = (await getEffectiveModules(school.id)).admissions
-  const classArms = admissionsEnabled
-    ? await prisma.classArm.findMany({
+  const sessions = admissionsEnabled
+    ? await prisma.academicSession.findMany({
         where: { schoolId: school.id },
-        select: { id: true, level: true, arm: true },
-        orderBy: [{ level: 'asc' }, { arm: 'asc' }],
+        select: {
+          id: true,
+          name: true,
+          type: true,
+          classArms: {
+            select: { id: true, level: true, arm: true },
+            orderBy: [{ level: 'asc' }, { arm: 'asc' }],
+          },
+        },
+        orderBy: [{ startsAt: 'desc' }, { name: 'asc' }],
       })
     : []
+  const classArms = sessions.flatMap((session) =>
+    session.classArms.map((arm) => ({
+      ...arm,
+      sessionId: session.id,
+      sessionName: session.name,
+      label: formatClassLabel(arm.level, arm.arm),
+    })),
+  )
   return {
     schoolName: school.name,
     admissionsEnabled,
-    classArms: classArms.map((arm) => ({
-      ...arm,
-      label: formatClassLabel(arm.level, arm.arm),
+    sessions: sessions.map((session) => ({
+      id: session.id,
+      name: session.name,
+      type: session.type,
+      classArms: session.classArms.map((arm) => ({
+        ...arm,
+        label: formatClassLabel(arm.level, arm.arm),
+      })),
     })),
+    classArms,
   }
 }
 
@@ -414,6 +490,7 @@ export async function listAdmissions(schoolId: string, query: AdmissionListQuery
     schoolId,
     ...searchFilter,
     ...(query.status ? { status: query.status } : {}),
+    ...(query.sessionId ? { sessionId: query.sessionId } : {}),
   }
 
   const [total, grouped, applications] = await Promise.all([
@@ -484,8 +561,25 @@ export async function updateAdmission(
   if (isTerminal && input.classAppliedId !== undefined) {
     throw new AppError(409, 'APPLICATION_TERMINAL', 'Only notes can be updated on a terminal application')
   }
+  const nextSessionId =
+    input.sessionId !== undefined ? input.sessionId : existing.sessionId
+  if (input.sessionId !== undefined) {
+    await assertSession(schoolId, input.sessionId)
+  }
   if (input.classAppliedId !== undefined) {
-    await assertClassArm(schoolId, input.classAppliedId)
+    await assertClassArm(schoolId, input.classAppliedId, nextSessionId)
+  }
+  if (
+    input.sessionId !== undefined &&
+    existing.classAppliedId &&
+    input.classAppliedId === undefined
+  ) {
+    const classArm = await assertClassArm(schoolId, existing.classAppliedId, input.sessionId)
+    if (!classArm) {
+      throw validationError([
+        { path: 'classAppliedId', message: 'Class does not belong to the selected session' },
+      ])
+    }
   }
 
   const statusChanged = input.status !== undefined && input.status !== existing.status
@@ -501,6 +595,7 @@ export async function updateAdmission(
             }
           : {}),
         ...(input.notes !== undefined ? { notes: input.notes } : {}),
+        ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
         ...(input.classAppliedId !== undefined ? { classAppliedId: input.classAppliedId } : {}),
       },
       include: applicationInclude,
@@ -651,14 +746,39 @@ export async function acceptAdmission(
 
   const classArmId =
     input.classArmId !== undefined ? input.classArmId : existing.classAppliedId
-  if (classArmId) {
-    const classArm = await prisma.classArm.findFirst({
-      where: { id: classArmId, schoolId },
-      select: { id: true },
-    })
-    if (!classArm) {
-      throw validationError([{ path: 'classArmId', message: 'Class not found in this school' }])
-    }
+  if (!classArmId) {
+    throw validationError([
+      { path: 'classArmId', message: 'Select the class arm the student is enrolling into' },
+    ])
+  }
+  const classArm = await assertClassArm(schoolId, classArmId, existing.sessionId, 'classArmId')
+  if (!classArm) {
+    throw validationError([{ path: 'classArmId', message: 'Class not found in this school' }])
+  }
+  const sessionId = existing.sessionId ?? classArm.sessionId
+  if (existing.sessionId && classArm.sessionId !== existing.sessionId) {
+    throw validationError([
+      { path: 'classArmId', message: 'Class does not belong to the application session' },
+    ])
+  }
+  const applicantEmail = existing.applicantEmail?.trim().toLowerCase() ?? ''
+  const applicantPhone = existing.applicantPhone ?? ''
+  if (!applicantEmail) {
+    throw validationError([
+      { path: 'applicantEmail', message: 'Applicant email is required to create the student account' },
+    ])
+  }
+  if (!applicantPhone) {
+    throw validationError([
+      { path: 'applicantPhone', message: 'Applicant phone is required to create the student account' },
+    ])
+  }
+  const emailOwner = await prisma.user.findFirst({
+    where: { email: { equals: applicantEmail, mode: 'insensitive' } },
+    select: { id: true },
+  })
+  if (emailOwner) {
+    throw new AppError(409, 'EMAIL_TAKEN', 'Applicant email is already in use by another user')
   }
 
   const admissionNo = await resolveAdmissionNo(schoolId, input.admissionNo)
@@ -692,7 +812,8 @@ export async function acceptAdmission(
       data: {
         name: existing.applicantName,
         username: admissionNo,
-        phone: existing.applicantPhone,
+        email: applicantEmail,
+        phone: applicantPhone,
         passwordHash,
         mustChangePassword: true,
       },
@@ -703,8 +824,7 @@ export async function acceptAdmission(
         schoolId,
         userId: user.id,
         admissionNo,
-        classArmId,
-        phone: existing.applicantPhone,
+        phone: applicantPhone,
         gender: existing.gender,
         dateOfBirth: existing.dateOfBirth,
         guardianName: existing.guardianName,
@@ -712,17 +832,25 @@ export async function acceptAdmission(
         initialPasswordFields: passwordFields,
       },
     })
+    await tx.studentEnrollment.create({
+      data: {
+        schoolId,
+        studentId: student.id,
+        sessionId,
+        classArmId,
+      },
+    })
     await tx.membership.create({
       data: { userId: user.id, schoolId, role: 'STUDENT', status: 'ACTIVE' },
     })
-    if (existing.applicantPhone) {
-      // Channel stays unverified: student must verify a recovery channel during onboarding.
-      await linkPhoneChannel(tx, schoolId, user.id, existing.applicantPhone)
-    }
+    // Channel stays unverified: student must verify a recovery channel during onboarding.
+    await linkPhoneChannel(tx, schoolId, user.id, applicantPhone)
     const application = await tx.admissionApplication.update({
       where: { id: existing.id },
       data: {
         status: 'ACCEPTED',
+        sessionId,
+        classAppliedId: input.classArmId !== undefined ? input.classArmId : existing.classAppliedId,
         convertedStudentId: student.id,
         reviewedById: actorUserId,
         reviewedAt: new Date(),
@@ -735,7 +863,7 @@ export async function acceptAdmission(
       action: 'admissions.accepted',
       targetType: 'AdmissionApplication',
       targetId: existing.id,
-      metadata: { studentId: student.id, admissionNo, classArmId },
+      metadata: { studentId: student.id, admissionNo, classArmId, sessionId },
     })
     return { application, student, user }
   })
@@ -747,7 +875,9 @@ export async function acceptAdmission(
       userId: result.user.id,
       admissionNo: result.student.admissionNo,
       fullName: result.user.name,
-      classArmId: result.student.classArmId,
+      email: applicantEmail,
+      sessionId,
+      classArmId,
       phone: result.student.phone,
       mustChangePassword: true,
     },

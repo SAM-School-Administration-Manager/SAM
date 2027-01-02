@@ -25,6 +25,15 @@ function staffBase(admin: AdminSession) {
   return `/api/schools/${admin.activeSchool.id}/staff`
 }
 
+async function createSession(admin: AdminSession) {
+  const res = await request(app)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
+    .set('Authorization', `Bearer ${admin.accessToken}`)
+    .send({ name: '2026/2027' })
+  expect(res.status).toBe(201)
+  return res.body as { id: string }
+}
+
 async function createInvite(
   admin: AdminSession,
   email = 'teacher@example.com',
@@ -260,14 +269,15 @@ describe('staff roster and teaching assignments', () => {
     expect(accepted.status).toBe(200)
     const staffUserId = accepted.body.user.id as string
 
+    const session = await createSession(admin)
     const classRes = await request(app)
       .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
       .set(auth)
-      .send({ level: 'JSS 1', arm: 'A' })
+      .send({ sessionId: session.id, level: 'JSS 1', arm: 'A' })
     const subjectRes = await request(app)
       .post(`/api/schools/${admin.activeSchool.id}/academic/subjects`)
       .set(auth)
-      .send({ name: 'Mathematics', code: 'MTH' })
+      .send({ sessionId: session.id, name: 'Mathematics', code: 'MTH' })
     expect(classRes.status).toBe(201)
     expect(subjectRes.status).toBe(201)
 
@@ -384,14 +394,15 @@ describe('staff roster and teaching assignments', () => {
     expect(accepted.status).toBe(200)
     const firstStaffId = accepted.body.user.id as string
 
+    const firstSession = await createSession(first)
     const firstClass = await request(app)
       .post(`/api/schools/${first.activeSchool.id}/academic/classes`)
       .set(firstAuth)
-      .send({ level: 'JSS 1' })
+      .send({ sessionId: firstSession.id, level: 'JSS 1' })
     const firstSubject = await request(app)
       .post(`/api/schools/${first.activeSchool.id}/academic/subjects`)
       .set(firstAuth)
-      .send({ name: 'English' })
+      .send({ sessionId: firstSession.id, name: 'English' })
     expect(firstClass.status).toBe(201)
     expect(firstSubject.status).toBe(201)
 

@@ -48,45 +48,48 @@ model School {
   createdAt DateTime     @default(now())
   updatedAt DateTime     @updatedAt
 
-  domains              Domain[]
-  memberships          Membership[]
-  invites              Invite[]
-  auditLogs            AuditLog[]
-  academicSessions     AcademicSession[]
-  terms                Term[]
-  classArms            ClassArm[]
-  subjects             Subject[]
-  classSubjects        ClassSubject[]
-  teachingAssignments  TeachingAssignment[]
-  studentProfiles      StudentProfile[]
-  staffProfiles        StaffProfile[]
-  announcementChannels AnnouncementChannel[]
-  importJobs           ImportJob[]
-  announcements        Announcement[]
-  notifications        Notification[]
-  outboxMessages       OutboxMessage[]
-  notificationSetting  SchoolNotificationSetting?
-  gradingSchemes       GradingScheme[]
-  assessmentComponents AssessmentComponent[]
-  scores               Score[]
-  resultSummaries      ResultSummary[]
-  resultPublications   ResultPublication[]
-  feeItems             FeeItem[]
-  invoices             Invoice[]
-  payments             Payment[]
-  sitePages            SitePage[]
+  domains               Domain[]
+  memberships           Membership[]
+  invites               Invite[]
+  auditLogs             AuditLog[]
+  academicSessions      AcademicSession[]
+  terms                 Term[]
+  classArms             ClassArm[]
+  subjects              Subject[]
+  classSubjects         ClassSubject[]
+  teachingAssignments   TeachingAssignment[]
+  studentProfiles       StudentProfile[]
+  staffProfiles         StaffProfile[]
+  announcementChannels  AnnouncementChannel[]
+  importJobs            ImportJob[]
+  announcements         Announcement[]
+  notifications         Notification[]
+  outboxMessages        OutboxMessage[]
+  notificationSetting   SchoolNotificationSetting?
+  gradingSchemes        GradingScheme[]
+  assessmentComponents  AssessmentComponent[]
+  scores                Score[]
+  resultSummaries       ResultSummary[]
+  resultPublications    ResultPublication[]
+  studentEnrollments    StudentEnrollment[]
+  termFeeSchedules      TermFeeSchedule[]
+  remitaCredential      RemitaCredential?
+  studentTermFees       StudentTermFee[]
+  feeRrrs               FeeRrr[]
+  feePayments           FeePayment[]
+  sitePages             SitePage[]
   admissionApplications AdmissionApplication[]
-  timetablePeriods     TimetablePeriod[]
-  timetableSlots       TimetableSlot[]
-  subscription         Subscription?
-  billingInvoices      BillingInvoice[]
-  billingPayments      BillingPayment[]
-  moduleEntitlements   SchoolModule[]
+  timetablePeriods      TimetablePeriod[]
+  timetableSlots        TimetableSlot[]
+  subscription          Subscription?
+  billingInvoices       BillingInvoice[]
+  billingPayments       BillingPayment[]
+  moduleEntitlements    SchoolModule[]
 }
 
 enum SchoolModuleKey {
   ADMISSIONS
-  FEES
+  SESSIONS_FEES
   RESULTS
   ANNOUNCEMENTS
 }
@@ -153,20 +156,20 @@ enum BillingPaymentStatus {
 
 /// Platform subscription plans. Prices are whole Nigerian Naira (NGN major units).
 model Plan {
-  id               String   @id @default(cuid())
-  code             String   @unique
-  name             String
-  description      String?
-  pricePerTerm     Int      @default(0)
-  pricePerYear     Int      @default(0)
-  studentMax       Int?
-  features         Json     @default("{}")
-  isActive         Boolean  @default(true)
-  isPublic         Boolean  @default(true)
-  isCustomPricing  Boolean  @default(false)
-  sortOrder        Int      @default(0)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String   @id @default(cuid())
+  code            String   @unique
+  name            String
+  description     String?
+  pricePerTerm    Int      @default(0)
+  pricePerYear    Int      @default(0)
+  studentMax      Int?
+  features        Json     @default("{}")
+  isActive        Boolean  @default(true)
+  isPublic        Boolean  @default(true)
+  isCustomPricing Boolean  @default(false)
+  sortOrder       Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   subscriptions        Subscription[]   @relation("SubscriptionPlan")
   pendingSubscriptions Subscription[]   @relation("SubscriptionPendingPlan")
@@ -191,9 +194,9 @@ model Subscription {
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
 
-  school      School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  plan        Plan          @relation("SubscriptionPlan", fields: [planId], references: [id], onDelete: Restrict)
-  pendingPlan Plan?         @relation("SubscriptionPendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
+  school      School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  plan        Plan             @relation("SubscriptionPlan", fields: [planId], references: [id], onDelete: Restrict)
+  pendingPlan Plan?            @relation("SubscriptionPendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
   invoices    BillingInvoice[]
 
   @@index([status])
@@ -203,27 +206,27 @@ model Subscription {
 }
 
 model BillingInvoice {
-  id              String               @id @default(cuid())
-  schoolId        String
-  subscriptionId  String
-  invoiceNo       String               @unique
-  planId          String?
-  status          BillingInvoiceStatus @default(OPEN)
-  amount          Int
-  subtotal        Int
-  discountAmount  Int                  @default(0)
-  currency        String               @default("NGN")
-  billingCycle    BillingCycle
-  periodStart     DateTime
-  periodEnd       DateTime
-  issuedAt        DateTime             @default(now())
-  dueAt           DateTime?
-  paidAt          DateTime?
-  paymentMethod   BillingPaymentMethod?
+  id               String                @id @default(cuid())
+  schoolId         String
+  subscriptionId   String
+  invoiceNo        String                @unique
+  planId           String?
+  status           BillingInvoiceStatus  @default(OPEN)
+  amount           Int
+  subtotal         Int
+  discountAmount   Int                   @default(0)
+  currency         String                @default("NGN")
+  billingCycle     BillingCycle
+  periodStart      DateTime
+  periodEnd        DateTime
+  issuedAt         DateTime              @default(now())
+  dueAt            DateTime?
+  paidAt           DateTime?
+  paymentMethod    BillingPaymentMethod?
   paymentReference String?
-  notes           String?
-  createdAt       DateTime             @default(now())
-  updatedAt       DateTime             @updatedAt
+  notes            String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
 
   school       School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   subscription Subscription     @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
@@ -321,27 +324,28 @@ model User {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
 
-  memberships         Membership[]
-  refreshTokens       RefreshToken[]
-  passwordResetTokens PasswordResetToken[]
-  invitesSent         Invite[]             @relation("InviteInviter")
-  auditLogs           AuditLog[]           @relation("AuditActor")
-  teachingAssignments TeachingAssignment[]
-  studentProfile      StudentProfile?
-  staffProfile        StaffProfile?
-  channelLinks        ChannelLink[]
-  importJobs          ImportJob[]          @relation("ImportJobCreator")
-  announcements       Announcement[]       @relation("AnnouncementAuthor")
-  notifications       Notification[]
-  outboxMessages      OutboxMessage[]
-  scoresEntered       Score[]              @relation("ScoreEnteredBy")
-  resultPublications  ResultPublication[]  @relation("ResultPublisher")
-  paymentsRecorded    Payment[]            @relation("PaymentRecordedBy")
-  reviewedAdmissions  AdmissionApplication[] @relation("AdmissionReviewer")
-  timetableSlots      TimetableSlot[]      @relation("TimetableSlotStaff")
-  billingPaymentsRecorded BillingPayment[] @relation("BillingPaymentRecordedBy")
-  moduleGrants            SchoolModule[]       @relation("SchoolModuleGrantedBy")
-  notificationPreference NotificationPreference?
+  memberships               Membership[]
+  refreshTokens             RefreshToken[]
+  passwordResetTokens       PasswordResetToken[]
+  invitesSent               Invite[]                @relation("InviteInviter")
+  auditLogs                 AuditLog[]              @relation("AuditActor")
+  teachingAssignments       TeachingAssignment[]
+  studentProfile            StudentProfile?
+  staffProfile              StaffProfile?
+  channelLinks              ChannelLink[]
+  importJobs                ImportJob[]             @relation("ImportJobCreator")
+  announcements             Announcement[]          @relation("AnnouncementAuthor")
+  notifications             Notification[]
+  outboxMessages            OutboxMessage[]
+  scoresEntered             Score[]                 @relation("ScoreEnteredBy")
+  resultPublications        ResultPublication[]     @relation("ResultPublisher")
+  termFeeSchedulesPublished TermFeeSchedule[]       @relation("TermFeeSchedulePublisher")
+  remitaCredentialsUpdated  RemitaCredential[]      @relation("RemitaCredentialUpdater")
+  reviewedAdmissions        AdmissionApplication[]  @relation("AdmissionReviewer")
+  timetableSlots            TimetableSlot[]         @relation("TimetableSlotStaff")
+  billingPaymentsRecorded   BillingPayment[]        @relation("BillingPaymentRecordedBy")
+  moduleGrants              SchoolModule[]          @relation("SchoolModuleGrantedBy")
+  notificationPreference    NotificationPreference?
 }
 
 model PlatformSetting {
@@ -353,15 +357,15 @@ model PlatformSetting {
 }
 
 model NotificationPreference {
-  id                 String   @id @default(cuid())
-  userId             String   @unique
-  announcementsEmail Boolean  @default(true)
-  announcementsSms   Boolean  @default(true)
-  announcementsWhatsApp Boolean @default(true)
-  feeReceipts        Boolean  @default(true)
-  billingReminders   Boolean  @default(true)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                    String   @id @default(cuid())
+  userId                String   @unique
+  announcementsEmail    Boolean  @default(true)
+  announcementsSms      Boolean  @default(true)
+  announcementsWhatsApp Boolean  @default(true)
+  feeReceipts           Boolean  @default(true)
+  billingReminders      Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
@@ -449,17 +453,30 @@ model AuditLog {
   @@index([createdAt])
 }
 
-model AcademicSession {
-  id        String    @id @default(cuid())
-  schoolId  String
-  name      String
-  startsAt  DateTime?
-  endsAt    DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+enum SessionType {
+  MAIN
+  LESSON
+}
 
-  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  terms  Term[]
+model AcademicSession {
+  id          String      @id @default(cuid())
+  schoolId    String
+  name        String
+  type        SessionType @default(MAIN)
+  feesEnabled Boolean     @default(false)
+  startsAt    DateTime?
+  endsAt      DateTime?
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  terms                 Term[]
+  classArms             ClassArm[]
+  subjects              Subject[]
+  studentEnrollments    StudentEnrollment[]
+  admissionApplications AdmissionApplication[]
+  announcements         Announcement[]
+  importJobs            ImportJob[]
 
   @@unique([schoolId, name])
   @@index([schoolId])
@@ -482,8 +499,8 @@ model Term {
   scores             Score[]
   resultSummaries    ResultSummary[]
   resultPublications ResultPublication[]
-  feeItems           FeeItem[]
-  invoices           Invoice[]
+  feeSchedules       TermFeeSchedule[]
+  studentTermFees    StudentTermFee[]
 
   @@unique([sessionId, name])
   @@index([schoolId])
@@ -493,43 +510,50 @@ model Term {
 model ClassArm {
   id        String   @id @default(cuid())
   schoolId  String
+  sessionId String
   level     String
   arm       String   @default("")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  school              School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  classSubjects       ClassSubject[]
-  teachingAssignments TeachingAssignment[]
-  studentProfiles     StudentProfile[]
-  announcements       Announcement[]
-  scores              Score[]
-  resultSummaries     ResultSummary[]
-  resultPublications  ResultPublication[]
-  feeItems            FeeItem[]
+  school                School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session               AcademicSession        @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  classSubjects         ClassSubject[]
+  teachingAssignments   TeachingAssignment[]
+  studentEnrollments    StudentEnrollment[]
+  announcements         Announcement[]
+  scores                Score[]
+  resultSummaries       ResultSummary[]
+  resultPublications    ResultPublication[]
+  feeSchedules          TermFeeSchedule[]
   admissionApplications AdmissionApplication[] @relation("AdmissionClassApplied")
-  timetableSlots      TimetableSlot[]
+  timetableSlots        TimetableSlot[]
+  studentTermFees       StudentTermFee[]
 
-  @@unique([schoolId, level, arm])
+  @@unique([sessionId, level, arm])
   @@index([schoolId])
+  @@index([schoolId, sessionId])
 }
 
 model Subject {
   id        String   @id @default(cuid())
   schoolId  String
+  sessionId String
   name      String
   code      String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   school              School               @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session             AcademicSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   classSubjects       ClassSubject[]
   teachingAssignments TeachingAssignment[]
   scores              Score[]
   timetableSlots      TimetableSlot[]
 
-  @@unique([schoolId, name])
+  @@unique([sessionId, name])
   @@index([schoolId])
+  @@index([schoolId, sessionId])
 }
 
 model ClassSubject {
@@ -608,8 +632,7 @@ model StudentProfile {
   userId                String        @unique
   importJobId           String?
   admissionNo           String
-  classArmId            String?
-  phone                 String?
+  phone                 String
   gender                String?
   dateOfBirth           DateTime?
   guardianName          String?
@@ -621,19 +644,38 @@ model StudentProfile {
 
   school    School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  classArm  ClassArm?  @relation(fields: [classArmId], references: [id], onDelete: SetNull)
   importJob ImportJob? @relation(fields: [importJobId], references: [id], onDelete: SetNull)
 
-  scores          Score[]
-  resultSummaries ResultSummary[]
-  invoices        Invoice[]
-  payments        Payment[]
+  scores               Score[]
+  resultSummaries      ResultSummary[]
+  enrollments          StudentEnrollment[]
+  termFees             StudentTermFee[]
+  feeRrrs              FeeRrr[]
+  feePayments          FeePayment[]
   convertedApplication AdmissionApplication? @relation("AdmissionConvertedStudent")
 
   @@unique([schoolId, admissionNo])
-  @@index([schoolId, classArmId])
   @@index([schoolId, status])
   @@index([importJobId])
+}
+
+model StudentEnrollment {
+  id         String   @id @default(cuid())
+  schoolId   String
+  studentId  String
+  sessionId  String
+  classArmId String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  school   School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  session  AcademicSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  classArm ClassArm        @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, sessionId])
+  @@index([schoolId, sessionId, classArmId])
+  @@index([schoolId, studentId])
 }
 
 model StaffProfile {
@@ -689,6 +731,7 @@ model ChannelLink {
 model ImportJob {
   id          String          @id @default(cuid())
   schoolId    String
+  sessionId   String?
   createdById String?
   type        String          @default("STUDENTS")
   fileName    String?
@@ -698,6 +741,7 @@ model ImportJob {
   completedAt DateTime?
 
   school          School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session         AcademicSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   createdBy       User?            @relation("ImportJobCreator", fields: [createdById], references: [id], onDelete: SetNull)
   studentProfiles StudentProfile[]
 
@@ -709,6 +753,7 @@ model Announcement {
   schoolId    String
   authorId    String
   scope       AnnouncementScope
+  sessionId   String?
   classArmId  String?
   subject     String?
   title       String
@@ -720,15 +765,17 @@ model Announcement {
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
-  school         School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  author         User            @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
-  classArm       ClassArm?       @relation(fields: [classArmId], references: [id], onDelete: SetNull)
+  school         School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  author         User             @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  session        AcademicSession? @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  classArm       ClassArm?        @relation(fields: [classArmId], references: [id], onDelete: SetNull)
   notifications  Notification[]
   outboxMessages OutboxMessage[]
 
   @@index([schoolId, status])
   @@index([schoolId, scope])
   @@index([schoolId, classArmId])
+  @@index([schoolId, sessionId])
   @@index([authorId])
   @@index([schoolId, isPublic, publishedAt])
 }
@@ -930,108 +977,141 @@ model ResultPublication {
   @@index([schoolId, termId])
 }
 
-enum InvoiceStatus {
-  UNPAID
-  PARTIAL
+enum FeeScheduleStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RemitaMode {
+  MOCK
+  LIVE
+}
+
+enum FeeRrrStatus {
+  ACTIVE
   PAID
+  EXPIRED
+  CANCELLED
+  REPLACED
 }
 
-enum PaymentMethod {
-  PAYSTACK
-  CASH
-  TRANSFER
-}
-
-enum PaymentStatus {
-  PENDING
+enum FeePaymentStatus {
   SUCCESS
-  FAILED
 }
 
-/// Amounts across fees models are stored as whole Nigerian Naira (NGN major units).
-model FeeItem {
-  id         String    @id @default(cuid())
-  schoolId   String
-  name       String
-  amount     Int
-  termId     String?
-  classArmId String?
-  dueDate    DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
+/// Whole Nigerian Naira (NGN major units) across school-fee models.
+model TermFeeSchedule {
+  id            String            @id @default(cuid())
+  schoolId      String
+  termId        String
+  classArmId    String
+  amount        Int
+  status        FeeScheduleStatus @default(DRAFT)
+  publishedAt   DateTime?
+  publishedById String?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
 
-  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  term         Term?         @relation(fields: [termId], references: [id], onDelete: Cascade)
-  classArm     ClassArm?     @relation(fields: [classArmId], references: [id], onDelete: SetNull)
-  invoiceLines InvoiceLine[]
+  school          School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  term            Term             @relation(fields: [termId], references: [id], onDelete: Cascade)
+  classArm        ClassArm         @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  publishedBy     User?            @relation("TermFeeSchedulePublisher", fields: [publishedById], references: [id], onDelete: SetNull)
+  studentTermFees StudentTermFee[]
 
+  @@unique([termId, classArmId])
   @@index([schoolId, termId])
   @@index([schoolId, classArmId])
+  @@index([schoolId, status])
 }
 
-model Invoice {
-  id        String        @id @default(cuid())
-  schoolId  String
-  studentId String
-  termId    String
-  total     Int
-  status    InvoiceStatus @default(UNPAID)
-  dueDate   DateTime?
-  createdAt DateTime      @default(now())
-  updatedAt DateTime      @updatedAt
+model StudentTermFee {
+  id         String   @id @default(cuid())
+  schoolId   String
+  studentId  String
+  termId     String
+  classArmId String
+  scheduleId String
+  amount     Int
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
-  school   School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student  StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  term     Term           @relation(fields: [termId], references: [id], onDelete: Cascade)
-  lines    InvoiceLine[]
-  payments Payment[]
+  school   School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  StudentProfile  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  term     Term            @relation(fields: [termId], references: [id], onDelete: Cascade)
+  classArm ClassArm        @relation(fields: [classArmId], references: [id], onDelete: Cascade)
+  schedule TermFeeSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  rrrs     FeeRrr[]
+  payments FeePayment[]
 
   @@unique([studentId, termId])
   @@index([schoolId, termId])
-  @@index([schoolId, status])
   @@index([schoolId, studentId])
+  @@index([schoolId, classArmId])
 }
 
-model InvoiceLine {
-  id          String  @id @default(cuid())
-  invoiceId   String
-  feeItemId   String?
-  description String
-  amount      Int
+model RemitaCredential {
+  id               String     @id @default(cuid())
+  schoolId         String     @unique
+  mode             RemitaMode @default(MOCK)
+  encryptedPayload String
+  updatedById      String?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
 
-  invoice Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  feeItem FeeItem? @relation(fields: [feeItemId], references: [id], onDelete: SetNull)
-
-  @@index([invoiceId])
-  @@index([feeItemId])
+  school    School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  updatedBy User?  @relation("RemitaCredentialUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
 }
 
-model Payment {
-  id           String        @id @default(cuid())
-  schoolId     String
-  invoiceId    String
-  studentId    String
-  amount       Int
-  method       PaymentMethod
-  providerRef  String        @unique
-  reference    String?
-  status       PaymentStatus @default(PENDING)
-  paidAt       DateTime?
-  recordedBy   String?
-  receiptNo    String?       @unique
-  note         String?
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
+model FeeRrr {
+  id               String       @id @default(cuid())
+  schoolId         String
+  studentId        String
+  studentTermFeeId String
+  rrr              String       @unique
+  orderId          String       @unique
+  amount           Int
+  status           FeeRrrStatus @default(ACTIVE)
+  provider         String       @default("MOCK")
+  slipToken        String       @unique
+  expiresAt        DateTime?
+  lastCheckedAt    DateTime?
+  paidAt           DateTime?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
 
   school         School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  invoice        Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  recordedByUser User?          @relation("PaymentRecordedBy", fields: [recordedBy], references: [id], onDelete: SetNull)
+  studentTermFee StudentTermFee @relation(fields: [studentTermFeeId], references: [id], onDelete: Cascade)
+  payment        FeePayment?
+
+  @@index([schoolId, studentTermFeeId])
+  @@index([schoolId, status])
+  @@index([studentId])
+}
+
+model FeePayment {
+  id               String           @id @default(cuid())
+  schoolId         String
+  studentId        String
+  studentTermFeeId String
+  feeRrrId         String           @unique
+  rrr              String
+  amount           Int
+  status           FeePaymentStatus @default(SUCCESS)
+  receiptNo        String           @unique
+  paidAt           DateTime
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  school         School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student        StudentProfile @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  studentTermFee StudentTermFee @relation(fields: [studentTermFeeId], references: [id], onDelete: Cascade)
+  feeRrr         FeeRrr         @relation(fields: [feeRrrId], references: [id], onDelete: Cascade)
 
   @@index([schoolId, createdAt])
-  @@index([invoiceId, status])
+  @@index([studentTermFeeId])
   @@index([studentId])
-  @@index([schoolId, status])
+  @@index([rrr])
 }
 
 enum AdmissionStatus {
@@ -1053,6 +1133,7 @@ model AdmissionApplication {
   dateOfBirth        DateTime?
   gender             String?
   address            String?
+  sessionId          String?
   classAppliedId     String?
   answers            Json            @default("{}")
   status             AdmissionStatus @default(NEW)
@@ -1063,10 +1144,11 @@ model AdmissionApplication {
   createdAt          DateTime        @default(now())
   updatedAt          DateTime        @updatedAt
 
-  school           School          @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  classApplied     ClassArm?       @relation("AdmissionClassApplied", fields: [classAppliedId], references: [id], onDelete: SetNull)
-  reviewedBy       User?           @relation("AdmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
-  convertedStudent StudentProfile? @relation("AdmissionConvertedStudent", fields: [convertedStudentId], references: [id], onDelete: SetNull)
+  school           School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session          AcademicSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  classApplied     ClassArm?        @relation("AdmissionClassApplied", fields: [classAppliedId], references: [id], onDelete: SetNull)
+  reviewedBy       User?            @relation("AdmissionReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  convertedStudent StudentProfile?  @relation("AdmissionConvertedStudent", fields: [convertedStudentId], references: [id], onDelete: SetNull)
 
   @@index([schoolId, status])
   @@index([schoolId, createdAt])

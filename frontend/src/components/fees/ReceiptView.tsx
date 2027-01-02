@@ -10,7 +10,7 @@ export function ReceiptView({
   receipt: PaymentReceipt
   onClose?: () => void
 }) {
-  const { invoice, payment, school } = receipt
+  const { payment, school, student, term, classArm } = receipt
   return (
     <section
       aria-label={`Receipt ${receipt.receiptNo}`}
@@ -41,80 +41,45 @@ export function ReceiptView({
       <div className="mt-md grid grid-cols-1 gap-sm sm:grid-cols-2">
         <div>
           <p className="font-label text-label-sm uppercase text-on-surface-variant">Student</p>
-          <p className="font-label text-label-md text-on-surface">{invoice.student.fullName}</p>
+          <p className="font-label text-label-md text-on-surface">{student.fullName}</p>
           <p className="font-body text-body-sm text-on-surface-variant">
-            {invoice.student.admissionNo}
-            {invoice.student.classLabel ? ` · ${invoice.student.classLabel}` : ''}
+            {student.admissionNo} · {classArm.label}
           </p>
         </div>
         <div className="sm:text-right">
           <p className="font-label text-label-sm uppercase text-on-surface-variant">Term</p>
           <p className="font-label text-label-md text-on-surface">
-            {invoice.term.sessionName} — {invoice.term.name}
+            {term.sessionName} — {term.name}
           </p>
           <p className="font-body text-body-sm text-on-surface-variant">
-            Paid {formatDateOnly(payment.paidAt ?? payment.createdAt)}
+            Paid {formatDateOnly(payment.paidAt)}
           </p>
         </div>
       </div>
 
-      <table className="mt-md w-full border-collapse text-left">
-        <thead>
-          <tr className="border-b border-outline-variant/70 font-label text-label-sm uppercase text-on-surface-variant">
-            <th className="py-sm pr-sm">Fee item</th>
-            <th className="py-sm text-right">Amount</th>
-          </tr>
-        </thead>
-        <tbody>
-          {invoice.lines.map((line) => (
-            <tr key={line.id} className="border-b border-outline-variant/40">
-              <td className="py-sm pr-sm font-body text-body-md text-on-surface">
-                {line.description}
-              </td>
-              <td className="py-sm text-right font-body text-body-md text-on-surface">
-                {formatNaira(line.amount)}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <dl className="mt-lg grid grid-cols-1 gap-sm rounded-xl border border-outline-variant/60 bg-surface-container-low/50 p-md sm:grid-cols-2">
+        <div>
+          <dt className="font-label text-label-sm uppercase text-on-surface-variant">Amount</dt>
+          <dd className="font-title text-title-md text-on-surface">{formatNaira(payment.amount)}</dd>
+        </div>
+        <div>
+          <dt className="font-label text-label-sm uppercase text-on-surface-variant">Payment provider</dt>
+          <dd className="font-body text-body-md text-on-surface">{payment.provider}</dd>
+        </div>
+        <div>
+          <dt className="font-label text-label-sm uppercase text-on-surface-variant">Remita RRR</dt>
+          <dd className="font-mono text-mono-md text-on-surface">{payment.rrr}</dd>
+        </div>
+        <div>
+          <dt className="font-label text-label-sm uppercase text-on-surface-variant">Status</dt>
+          <dd className="font-body text-body-md text-success">{payment.status}</dd>
+        </div>
+      </dl>
 
-      <div className="mt-md flex flex-col items-end gap-xs">
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Invoice total: <span className="text-on-surface">{formatNaira(invoice.total)}</span>
-        </p>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Total paid: <span className="text-on-surface">{formatNaira(invoice.paid)}</span>
-        </p>
-        <p className="font-body text-body-sm text-on-surface-variant">
-          Outstanding balance: <span className="text-on-surface">{formatNaira(invoice.balance)}</span>
-        </p>
-        <p className="mt-sm font-label text-label-md text-on-surface">
-          Amount received: {formatNaira(payment.amount)}
-        </p>
-      </div>
-
-      <div className="mt-md grid grid-cols-1 gap-sm border-t border-outline-variant/70 pt-md font-body text-body-sm text-on-surface-variant sm:grid-cols-2">
-        <p>
-          Payment method: <span className="text-on-surface">{payment.method}</span>
-        </p>
-        <p className="sm:text-right">
-          Reference:{' '}
-          <span className="text-on-surface">
-            {payment.reference ?? payment.providerRef}
-          </span>
-        </p>
-        {payment.recordedByName && (
-          <p>
-            Recorded by: <span className="text-on-surface">{payment.recordedByName}</span>
-          </p>
-        )}
-        {payment.note && (
-          <p className="sm:text-right">
-            Note: <span className="text-on-surface">{payment.note}</span>
-          </p>
-        )}
-      </div>
+      <p className="mt-md font-body text-body-sm text-on-surface-variant">
+        School fees are collected through the school&apos;s Remita merchant account. This receipt
+        confirms the payment recorded against the RRR above.
+      </p>
 
       <div className="mt-lg flex flex-wrap justify-end gap-sm print:hidden">
         <button type="button" onClick={() => window.print()} className={secondaryButtonClass}>

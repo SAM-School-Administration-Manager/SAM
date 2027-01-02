@@ -24,17 +24,32 @@ async function createAdmin(email = 'admin@example.com', schoolName = 'Oak Ridge 
   })
   expect(res.status).toBe(201)
   const admin = res.body as AdminSession
-  await grantTestModules(admin.activeSchool.id, 'announcements')
+  await grantTestModules(admin.activeSchool.id, ['announcements', 'sessionsFees'])
   return admin
 }
 
+const sessionIds = new Map<string, string>()
+
+async function getSessionId(admin: AdminSession) {
+  const cached = sessionIds.get(admin.activeSchool.id)
+  if (cached) return cached
+  const res = await request(app)
+    .post(`/api/schools/${admin.activeSchool.id}/academic/sessions`)
+    .set('Authorization', `Bearer ${admin.accessToken}`)
+    .send({ name: '2026/2027' })
+  expect(res.status).toBe(201)
+  sessionIds.set(admin.activeSchool.id, res.body.id)
+  return res.body.id as string
+}
+
 async function createClass(admin: AdminSession, level = 'JSS 1', arm = 'A') {
+  const sessionId = await getSessionId(admin)
   const res = await request(app)
     .post(`/api/schools/${admin.activeSchool.id}/academic/classes`)
     .set('Authorization', `Bearer ${admin.accessToken}`)
-    .send({ level, arm })
+    .send({ sessionId, level, arm })
   expect(res.status).toBe(201)
-  return res.body as { id: string; level: string; arm: string }
+  return res.body as { id: string; level: string; arm: string; sessionId: string }
 }
 
 async function addStaff(admin: AdminSession, email = 'teacher@example.com') {
@@ -56,8 +71,9 @@ async function assignTeacher(
   classArmId: string,
   subjectName = 'Mathematics',
 ) {
+  const classArm = await testPrisma.classArm.findUniqueOrThrow({ where: { id: classArmId } })
   const subject = await testPrisma.subject.create({
-    data: { schoolId: admin.activeSchool.id, name: subjectName },
+    data: { schoolId: admin.activeSchool.id, sessionId: classArm.sessionId, name: subjectName },
   })
   await testPrisma.teachingAssignment.create({
     data: {
@@ -112,12 +128,20 @@ async function addStudent(
   await testPrisma.membership.create({
     data: { userId: user.id, schoolId: admin.activeSchool.id, role: 'STUDENT' },
   })
+  const classArm = await testPrisma.classArm.findUniqueOrThrow({ where: { id: options.classArmId } })
   const profile = await testPrisma.studentProfile.create({
     data: {
       schoolId: admin.activeSchool.id,
       userId: user.id,
       admissionNo: options.admissionNo,
-      classArmId: options.classArmId,
+      phone: `+234801000${options.admissionNo.replace(/\D/g, '').padStart(4, '0')}`,
+      enrollments: {
+        create: {
+          schoolId: admin.activeSchool.id,
+          sessionId: classArm.sessionId,
+          classArmId: options.classArmId,
+        },
+      },
     },
   })
   const channelValue = options.channelValue ?? `+234801000${options.admissionNo.replace(/\D/g, '').padStart(4, '0')}`
@@ -196,6 +220,7 @@ describe('announcements', () => {
       .set(auth(teacher.token))
       .send({
         scope: 'CLASS',
+        sessionId: classA.sessionId,
         classArmId: classB.id,
         title: 'Not assigned',
         body: 'Teachers cannot post here',
@@ -207,6 +232,7 @@ describe('announcements', () => {
       .set(auth(teacher.token))
       .send({
         scope: 'CLASS',
+        sessionId: classA.sessionId,
         classArmId: classA.id,
         subject: 'Excursion',
         title: 'Class excursion',
@@ -382,6 +408,7 @@ describe('announcements', () => {
       .set(auth(admin.accessToken))
       .send({
         scope: 'SCHOOL',
+        sessionId: classA.sessionId,
         title: 'School resumes Monday',
         body: 'All students resume on Monday at 8am.',
         status: 'PUBLISHED',
@@ -394,6 +421,7 @@ describe('announcements', () => {
       .set(auth(teacher.token))
       .send({
         scope: 'CLASS',
+        sessionId: classA.sessionId,
         classArmId: classA.id,
         title: 'Maths assignment',
         body: 'Submit exercises 1 to 5 on Wednesday.',
@@ -417,6 +445,7 @@ describe('announcements', () => {
       .set(auth(admin.accessToken))
       .send({
         scope: 'CLASS',
+        sessionId: classB.sessionId,
         classArmId: classB.id,
         title: 'Draft for JSS 2',
         body: 'This should not appear in any feed yet.',
@@ -565,6 +594,7 @@ describe('announcements', () => {
       .set(auth(admin.accessToken))
       .send({
         scope: 'SCHOOL',
+        sessionId: classA.sessionId,
         title: 'New term notice',
         body: 'Term starts next week.',
         status: 'PUBLISHED',
@@ -611,6 +641,7 @@ describe('announcements', () => {
       .set(auth(teacherOne.token))
       .send({
         scope: 'CLASS',
+        sessionId: classA.sessionId,
         classArmId: classA.id,
         title: 'Original title',
         body: 'Original body',
@@ -693,6 +724,7 @@ describe('announcements', () => {
       .set(auth(admin.accessToken))
       .send({
         scope: 'SCHOOL',
+        sessionId: classA.sessionId,
         title: 'Fee reminder',
         body: 'Please clear outstanding fees.',
         status: 'PUBLISHED',
@@ -888,6 +920,7 @@ describe('announcements', () => {
       .set(auth(first.accessToken))
       .send({
         scope: 'SCHOOL',
+        sessionId: classFirst.sessionId,
         title: 'First school notice',
         body: 'Only first school should see this.',
         status: 'PUBLISHED',

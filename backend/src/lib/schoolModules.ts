@@ -5,12 +5,12 @@ import { prisma } from './prisma.js'
 
 export type Db = PrismaClient | Prisma.TransactionClient
 
-export const PAID_MODULE_KEYS = ['results', 'fees', 'announcements', 'admissions'] as const
+export const PAID_MODULE_KEYS = ['sessionsFees', 'admissions', 'results', 'announcements'] as const
 export type PaidModuleKey = (typeof PAID_MODULE_KEYS)[number]
 
 export const DEFAULT_MODULES = {
+  sessionsFees: false,
   results: false,
-  fees: false,
   announcements: false,
   admissions: false,
   timetable: false,
@@ -21,12 +21,22 @@ export type ModuleKey = keyof typeof DEFAULT_MODULES
 export type SchoolModules = Record<ModuleKey, boolean>
 
 export const MODULE_LABELS: Record<ModuleKey, string> = {
+  sessionsFees: 'Sessions & School Fees',
   results: 'Results',
-  fees: 'Fees',
   announcements: 'Announcements',
   admissions: 'Admissions',
   timetable: 'Timetable',
   website: 'Website',
+}
+
+export const MODULE_PREREQUISITES: Partial<Record<PaidModuleKey, PaidModuleKey>> = {
+  admissions: 'sessionsFees',
+  results: 'sessionsFees',
+  announcements: 'sessionsFees',
+}
+
+const DEPENDENT_MODULES: Record<string, PaidModuleKey[]> = {
+  sessionsFees: ['admissions', 'results', 'announcements'],
 }
 
 export const MODULE_CATALOG: ReadonlyArray<{
@@ -35,14 +45,15 @@ export const MODULE_CATALOG: ReadonlyArray<{
   description: string
 }> = [
   {
+    key: 'sessionsFees',
+    name: 'Sessions & School Fees',
+    description:
+      'Session-scoped classes, enrollment, term fee schedules and school-owned Remita fee collection.',
+  },
+  {
     key: 'results',
     name: 'Results',
     description: 'Grading, term results and printable report cards.',
-  },
-  {
-    key: 'fees',
-    name: 'Fees',
-    description: 'Fee schedules, student invoices and online collection.',
   },
   {
     key: 'announcements',
@@ -58,14 +69,14 @@ export const MODULE_CATALOG: ReadonlyArray<{
 
 export const PAID_KEY_TO_DB_MODULE_KEY: Record<PaidModuleKey, DbSchoolModuleKey> = {
   results: 'RESULTS',
-  fees: 'FEES',
+  sessionsFees: 'SESSIONS_FEES',
   announcements: 'ANNOUNCEMENTS',
   admissions: 'ADMISSIONS',
 }
 
 export const DB_MODULE_KEY_TO_PAID_KEY: Record<DbSchoolModuleKey, PaidModuleKey> = {
   RESULTS: 'results',
-  FEES: 'fees',
+  SESSIONS_FEES: 'sessionsFees',
   ANNOUNCEMENTS: 'announcements',
   ADMISSIONS: 'admissions',
 }
@@ -86,6 +97,7 @@ export type SchoolModuleAccess = {
   endsAt: string | null
   revokedAt: string | null
   note: string | null
+  requires: PaidModuleKey | null
 }
 
 export type SchoolModulesOverview = {
@@ -131,6 +143,12 @@ export function deriveModules(rows: EntitlementRow[], now: Date = new Date()): S
     if (!isEntitlementActive(row, now)) continue
     const key = DB_MODULE_KEY_TO_PAID_KEY[row.moduleKey]
     if (key) resolved[key] = true
+  }
+  for (const key of PAID_MODULE_KEYS) {
+    const prerequisite = MODULE_PREREQUISITES[key]
+    if (prerequisite && !resolved[prerequisite]) {
+      resolved[key] = false
+    }
   }
   return resolved
 }
@@ -191,6 +209,7 @@ export async function getSchoolModulesOverview(
     },
   })
   const rowByKey = new Map(rows.map((row) => [row.moduleKey, row]))
+  const effective = deriveModules(rows, now)
 
   return {
     core: {
@@ -203,19 +222,22 @@ export async function getSchoolModulesOverview(
       const row = rowByKey.get(PAID_KEY_TO_DB_MODULE_KEY[definition.key])
       const active = row ? isEntitlementActive(row, now) : false
       const status: SchoolModuleStatus = active
-        ? 'ACTIVE'
+        ? effective[definition.key]
+          ? 'ACTIVE'
+          : 'INACTIVE'
         : row && !row.revokedAt && row.endsAt && row.endsAt.getTime() <= now.getTime()
           ? 'EXPIRED'
           : 'INACTIVE'
       return {
         ...definition,
-        enabled: active,
+        enabled: effective[definition.key],
         status,
         source: row?.source ?? null,
         startsAt: row?.startsAt.toISOString() ?? null,
         endsAt: row?.endsAt?.toISOString() ?? null,
         revokedAt: row?.revokedAt?.toISOString() ?? null,
         note: row?.note ?? null,
+        requires: MODULE_PREREQUISITES[definition.key] ?? null,
       }
     }),
     activation: {
@@ -253,6 +275,27 @@ export async function grantSchoolModule(
     })
     if (!school) {
       throw new AppError(404, 'SCHOOL_NOT_FOUND', 'School not found')
+    }
+
+    const prerequisite = MODULE_PREREQUISITES[input.moduleKey]
+    if (prerequisite) {
+      const prerequisiteRow = await tx.schoolModule.findUnique({
+        where: {
+          schoolId_moduleKey: {
+            schoolId,
+            moduleKey: PAID_KEY_TO_DB_MODULE_KEY[prerequisite],
+          },
+        },
+        select: entitlementSelect,
+      })
+      if (!prerequisiteRow || !isEntitlementActive(prerequisiteRow, now)) {
+        throw new AppError(
+          409,
+          'MODULE_PREREQUISITE_REQUIRED',
+          `${MODULE_LABELS[input.moduleKey]} requires ${MODULE_LABELS[prerequisite]} to be active first`,
+          { prerequisite },
+        )
+      }
     }
 
     const existing = await tx.schoolModule.findUnique({
@@ -334,6 +377,28 @@ export async function revokeSchoolModule(
     })
     if (!existing || !isEntitlementActive(existing, now)) {
       throw new AppError(409, 'MODULE_NOT_ACTIVE', 'Module is not active for this school')
+    }
+
+    const dependents = DEPENDENT_MODULES[moduleKeyInput] ?? []
+    if (dependents.length > 0) {
+      const dependentRows = await tx.schoolModule.findMany({
+        where: {
+          schoolId,
+          moduleKey: { in: dependents.map((key) => PAID_KEY_TO_DB_MODULE_KEY[key]) },
+        },
+        select: { moduleKey: true, startsAt: true, endsAt: true, revokedAt: true },
+      })
+      const activeDependents = dependentRows
+        .filter((row) => isEntitlementActive(row, now))
+        .map((row) => DB_MODULE_KEY_TO_PAID_KEY[row.moduleKey])
+      if (activeDependents.length > 0) {
+        throw new AppError(
+          409,
+          'MODULE_REQUIRED_BY_DEPENDENTS',
+          `${MODULE_LABELS[moduleKeyInput]} cannot be revoked while dependent modules are active`,
+          { dependents: activeDependents },
+        )
+      }
     }
 
     const revoked = await tx.schoolModule.update({

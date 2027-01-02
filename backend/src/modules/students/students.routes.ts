@@ -7,6 +7,7 @@ import {
   commitImportSchema,
   createStudentSchema,
   credentialsQuerySchema,
+  enrollStudentSchema,
   studentListQuerySchema,
   updateStudentSchema,
   updateStudentStatusSchema,
@@ -71,8 +72,16 @@ studentsRouter.post(
         })),
       )
     }
+    const sessionId =
+      typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : ''
+    if (!sessionId) {
+      throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed', [
+        { path: 'sessionId', message: 'Select a session for this import' },
+      ])
+    }
     const result = await studentsService.validateImportUpload(
       req.membership!.schoolId,
+      sessionId,
       requireUploadedFile(req),
       parsedFields.data,
     )
@@ -90,21 +99,27 @@ studentsRouter.post('/import/commit', validateBody(commitImportSchema), async (r
 })
 
 studentsRouter.get('/credentials', validateQuery(credentialsQuerySchema), async (req, res) => {
-  const { jobId } = req.validatedQuery as CredentialsQuery
+  const { jobId, sessionId } = req.validatedQuery as CredentialsQuery
   const result = await studentsService.listCredentials(
     req.membership!.schoolId,
     req.authUser!.id,
     jobId,
+    sessionId,
   )
   res.status(200).json(result)
 })
 
 studentsRouter.get('/credentials/export', async (req, res) => {
   const jobId = typeof req.query.jobId === 'string' && req.query.jobId.trim() ? req.query.jobId.trim() : undefined
+  const sessionId =
+    typeof req.query.sessionId === 'string' && req.query.sessionId.trim()
+      ? req.query.sessionId.trim()
+      : undefined
   const { buffer, fileName } = await studentsService.exportCredentialsExcel(
     req.membership!.schoolId,
     req.authUser!.id,
     jobId,
+    sessionId,
   )
   res.setHeader(
     'Content-Type',
@@ -115,9 +130,14 @@ studentsRouter.get('/credentials/export', async (req, res) => {
 })
 
 studentsRouter.get('/export', async (req, res) => {
+  const sessionId =
+    typeof req.query.sessionId === 'string' && req.query.sessionId.trim()
+      ? req.query.sessionId.trim()
+      : undefined
   const { buffer, fileName } = await studentsService.exportStudentsExcel(
     req.membership!.schoolId,
     req.authUser!.id,
+    sessionId,
   )
   res.setHeader(
     'Content-Type',
@@ -141,6 +161,21 @@ studentsRouter.post('/', validateBody(createStudentSchema), async (req, res) => 
   )
   res.status(201).json(result)
 })
+
+
+studentsRouter.post(
+  '/:studentId/enrollments',
+  validateBody(enrollStudentSchema),
+  async (req, res) => {
+    const student = await studentsService.enrollStudent(
+      req.membership!.schoolId,
+      req.authUser!.id,
+      String(req.params.studentId),
+      req.body,
+    )
+    res.status(200).json(student)
+  },
+)
 
 studentsRouter.patch('/:studentId', validateBody(updateStudentSchema), async (req, res) => {
   const student = await studentsService.updateStudent(

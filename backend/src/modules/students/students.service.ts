@@ -1,4 +1,4 @@
-import type { ClassArm, Prisma } from '@prisma/client'
+import type { Prisma } from '@prisma/client'
 import { recordAudit } from '../../lib/audit.js'
 import { AppError } from '../../lib/errors.js'
 import {
@@ -18,6 +18,7 @@ import { assertStudentLimit } from '../billing/limits.service.js'
 import type {
   CommitImportInput,
   CreateStudentInput,
+  EnrollStudentInput,
   ImportRowInput,
   PasswordFieldsInput,
   StudentListQuery,
@@ -25,15 +26,27 @@ import type {
   UpdateStudentStatusInput,
 } from './students.schemas.js'
 
+const enrollmentInclude = {
+  session: {
+    select: { id: true, name: true, type: true, feesEnabled: true },
+  },
+  classArm: { select: { id: true, level: true, arm: true } },
+} as const
+
 const studentInclude = {
   user: {
     select: { id: true, name: true, email: true, phone: true, username: true },
   },
-  classArm: { select: { id: true, level: true, arm: true } },
+  enrollments: {
+    include: enrollmentInclude,
+    orderBy: { createdAt: 'asc' },
+  },
   importJob: { select: { id: true, fileName: true } },
 } as const
 
 type StudentWithRelations = Prisma.StudentProfileGetPayload<{ include: typeof studentInclude }>
+
+type EnrollmentWithRelations = StudentWithRelations['enrollments'][number]
 
 function parsePasswordFields(value: Prisma.JsonValue): PasswordRecipeField[] {
   if (!Array.isArray(value)) return []
@@ -43,12 +56,30 @@ function parsePasswordFields(value: Prisma.JsonValue): PasswordRecipeField[] {
   )
 }
 
-function classLabelOf(classArm: { level: string; arm: string } | null): string | null {
+function classLabelOf(classArm: { level: string; arm: string } | null | undefined): string | null {
   if (!classArm) return null
   return classArm.arm ? `${classArm.level} ${classArm.arm}` : classArm.level
 }
 
-function toStudentRow(student: StudentWithRelations) {
+function toEnrollmentRow(enrollment: EnrollmentWithRelations) {
+  return {
+    id: enrollment.id,
+    sessionId: enrollment.sessionId,
+    session: enrollment.session,
+    classArmId: enrollment.classArmId,
+    classArm: enrollment.classArm,
+    classLabel: classLabelOf(enrollment.classArm),
+    createdAt: enrollment.createdAt,
+    updatedAt: enrollment.updatedAt,
+  }
+}
+
+function toStudentRow(student: StudentWithRelations, sessionId?: string) {
+  const enrollments = student.enrollments.map(toEnrollmentRow)
+  const focus =
+    (sessionId ? enrollments.find((enrollment) => enrollment.sessionId === sessionId) : undefined) ??
+    enrollments[0] ??
+    null
   return {
     id: student.id,
     userId: student.userId,
@@ -61,9 +92,10 @@ function toStudentRow(student: StudentWithRelations) {
     guardianName: student.guardianName,
     guardianPhone: student.guardianPhone,
     status: student.status,
-    classArmId: student.classArmId,
-    classArm: student.classArm,
-    classLabel: classLabelOf(student.classArm),
+    enrollments,
+    classArmId: focus?.classArmId ?? null,
+    classArm: focus?.classArm ?? null,
+    classLabel: focus?.classLabel ?? null,
     importJobId: student.importJobId,
     createdAt: student.createdAt,
     updatedAt: student.updatedAt,
@@ -151,7 +183,9 @@ function normalizeClassKey(value: string): string {
   return value.trim().toLowerCase().replace(/[/\\-]+/g, ' ').replace(/\s+/g, ' ')
 }
 
-function matchClassArm(className: string, classArms: ClassArm[]): ClassArm | null {
+type ClassArmLike = { id: string; level: string; arm: string }
+
+function matchClassArm(className: string, classArms: ClassArmLike[]): ClassArmLike | null {
   const input = normalizeClassKey(className)
   const inputCompact = input.replace(/\s+/g, '')
   if (!input) return null
@@ -170,6 +204,10 @@ function matchClassArm(className: string, classArms: ClassArm[]): ClassArm | nul
   return null
 }
 
+function isValidEmail(value: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+}
+
 export type ImportRowIssue = { field: string; message: string }
 
 export type ValidatedImportRow = {
@@ -179,26 +217,64 @@ export type ValidatedImportRow = {
   className: string
   classArmId: string | null
   classLabel: string | null
-  phone: string | null
+  email: string
+  phone: string
   gender: string | null
   dateOfBirth: string | null
   guardianName: string | null
   guardianPhone: string | null
+  existingStudentId: string | null
   valid: boolean
   errors: ImportRowIssue[]
 }
 
+async function ensureSession(schoolId: string, sessionId: string) {
+  const session = await prisma.academicSession.findFirst({
+    where: { id: sessionId, schoolId },
+    select: { id: true, name: true },
+  })
+  if (!session) {
+    throw new AppError(404, 'SESSION_NOT_FOUND', 'Academic session not found')
+  }
+  return session
+}
+
 async function validateImportRows(
   schoolId: string,
+  sessionId: string,
   rawRows: ImportRowInput[],
   passwordFields: PasswordFieldsInput,
 ) {
-  const [classArms, existing] = await Promise.all([
-    prisma.classArm.findMany({ where: { schoolId }, orderBy: [{ level: 'asc' }, { arm: 'asc' }] }),
-    prisma.studentProfile.findMany({ where: { schoolId }, select: { admissionNo: true } }),
+  await ensureSession(schoolId, sessionId)
+  const [classArms, existing, existingUsers] = await Promise.all([
+    prisma.classArm.findMany({
+      where: { schoolId, sessionId },
+      orderBy: [{ level: 'asc' }, { arm: 'asc' }],
+    }),
+    prisma.studentProfile.findMany({
+      where: { schoolId },
+      select: {
+        id: true,
+        admissionNo: true,
+        user: { select: { email: true } },
+        enrollments: { select: { sessionId: true } },
+      },
+    }),
+    prisma.user.findMany({
+      where: { email: { not: null } },
+      select: { email: true },
+    }),
   ])
-  const existingAdmissions = new Set(existing.map((item) => item.admissionNo.trim().toLowerCase()))
+  const existingByAdmission = new Map(
+    existing.map((item) => [item.admissionNo.trim().toLowerCase(), item]),
+  )
+  const takenEmails = new Set(
+    existingUsers
+      .map((user) => user.email?.trim().toLowerCase())
+      .filter((email): email is string => Boolean(email)),
+  )
   const seenAdmissions = new Map<string, number>()
+  const seenEmails = new Map<string, number>()
 
   const rows: ValidatedImportRow[] = rawRows.map((raw, index) => {
     const rowNumber = raw.rowNumber ?? index + 2
@@ -207,6 +283,7 @@ async function validateImportRows(
     const admissionNo = raw.admissionNo.trim()
     const fullName = raw.fullName.trim()
     const className = raw.className.trim()
+    const email = raw.email.trim().toLowerCase()
 
     if (!admissionNo) errors.push({ field: 'admissionNo', message: 'Admission number is required' })
     else if (admissionNo.length > 60) {
@@ -218,19 +295,26 @@ async function validateImportRows(
     }
     if (!className) errors.push({ field: 'className', message: 'Class is required' })
 
-    let classArm: ClassArm | null = null
+    let classArm: ClassArmLike | null = null
     if (className) {
       classArm = matchClassArm(className, classArms)
       if (!classArm) {
         errors.push({
           field: 'className',
-          message: `Unknown class "${className}". Create it in Academic setup first.`,
+          message: `Unknown class "${className}" in this session. Create it in Academic setup first.`,
         })
       }
     }
 
+    if (!email) errors.push({ field: 'email', message: 'Email is required' })
+    else if (email.length > 160 || !isValidEmail(email)) {
+      errors.push({ field: 'email', message: 'Enter a valid email address' })
+    }
+
     let phone: string | null = null
-    if (raw.phone.trim()) {
+    if (!raw.phone.trim()) {
+      errors.push({ field: 'phone', message: 'Phone number is required' })
+    } else {
       phone = normalizePhone(raw.phone)
       if (!phone) {
         errors.push({
@@ -266,13 +350,26 @@ async function validateImportRows(
     }
     const dateOfBirth = dobResult.value
 
+    let existingStudentId: string | null = null
     if (admissionNo) {
       const key = admissionNo.toLowerCase()
-      if (existingAdmissions.has(key)) {
-        errors.push({
-          field: 'admissionNo',
-          message: 'Admission number already exists in this school',
-        })
+      const existingStudent = existingByAdmission.get(key)
+      if (existingStudent) {
+        existingStudentId = existingStudent.id
+        if (existingStudent.enrollments.some((enrollment) => enrollment.sessionId === sessionId)) {
+          errors.push({
+            field: 'admissionNo',
+            message: 'This student is already enrolled in the selected session',
+          })
+        }
+        if (seenAdmissions.has(key)) {
+          errors.push({
+            field: 'admissionNo',
+            message: `Duplicate Admission No (also in row ${seenAdmissions.get(key)})`,
+          })
+        } else {
+          seenAdmissions.set(key, rowNumber)
+        }
       } else if (seenAdmissions.has(key)) {
         errors.push({
           field: 'admissionNo',
@@ -280,6 +377,19 @@ async function validateImportRows(
         })
       } else {
         seenAdmissions.set(key, rowNumber)
+      }
+    }
+
+    if (email && !existingStudentId) {
+      if (takenEmails.has(email)) {
+        errors.push({ field: 'email', message: 'Email is already in use by another user' })
+      } else if (seenEmails.has(email)) {
+        errors.push({
+          field: 'email',
+          message: `Duplicate Email (also in row ${seenEmails.get(email)})`,
+        })
+      } else {
+        seenEmails.set(email, rowNumber)
       }
     }
 
@@ -325,11 +435,13 @@ async function validateImportRows(
       className,
       classArmId: classArm?.id ?? null,
       classLabel: classLabelOf(classArm),
-      phone,
+      email,
+      phone: phone ?? '',
       gender,
       dateOfBirth: dateOfBirth ? dateOfBirth.toISOString().slice(0, 10) : null,
       guardianName,
       guardianPhone,
+      existingStudentId,
       valid: errors.length === 0,
       errors,
     }
@@ -366,11 +478,12 @@ export async function getImportTemplate(): Promise<Buffer> {
 
 export async function validateImportUpload(
   schoolId: string,
+  sessionId: string,
   buffer: Buffer,
   passwordFields: PasswordFieldsInput,
 ) {
   const parsed = await parseStudentImportWorkbook(buffer)
-  return validateImportRows(schoolId, parsed, passwordFields)
+  return validateImportRows(schoolId, sessionId, parsed, passwordFields)
 }
 
 export async function commitImport(
@@ -378,7 +491,12 @@ export async function commitImport(
   actorUserId: string,
   input: CommitImportInput,
 ) {
-  const validated = await validateImportRows(schoolId, input.rows, input.passwordFields)
+  const validated = await validateImportRows(
+    schoolId,
+    input.sessionId,
+    input.rows,
+    input.passwordFields,
+  )
   const invalidRows = validated.rows.filter((row) => !row.valid)
   if (invalidRows.length > 0) {
     throw new AppError(
@@ -394,13 +512,20 @@ export async function commitImport(
     )
   }
 
-  await assertStudentLimit(schoolId, validated.rows.length)
+  const newStudentsCount = validated.rows.filter((row) => !row.existingStudentId).length
+  if (newStudentsCount > 0) {
+    await assertStudentLimit(schoolId, newStudentsCount)
+  }
 
   const prepared: Array<{
     row: ValidatedImportRow
-    passwordHash: string
+    passwordHash: string | null
   }> = []
   for (const row of validated.rows) {
+    if (row.existingStudentId) {
+      prepared.push({ row, passwordHash: null })
+      continue
+    }
     const initialPassword = buildInitialPassword(
       recipeSourceOf({
         admissionNo: row.admissionNo,
@@ -420,6 +545,7 @@ export async function commitImport(
     const job = await tx.importJob.create({
       data: {
         schoolId,
+        sessionId: input.sessionId,
         createdById: actorUserId,
         type: 'STUDENTS',
         fileName: input.fileName ?? null,
@@ -427,30 +553,58 @@ export async function commitImport(
       },
     })
 
+    let importedCount = 0
+    let enrolledExistingCount = 0
     for (const { row, passwordHash } of prepared) {
+      if (row.existingStudentId) {
+        await tx.studentEnrollment.upsert({
+          where: {
+            studentId_sessionId: { studentId: row.existingStudentId, sessionId: input.sessionId },
+          },
+          create: {
+            schoolId,
+            studentId: row.existingStudentId,
+            sessionId: input.sessionId,
+            classArmId: row.classArmId!,
+          },
+          update: { classArmId: row.classArmId! },
+        })
+        enrolledExistingCount += 1
+        continue
+      }
+
       const user = await tx.user.create({
         data: {
           name: row.fullName,
           username: row.admissionNo,
+          email: row.email,
           phone: row.phone,
-          passwordHash,
+          passwordHash: passwordHash!,
           mustChangePassword: true,
         },
         select: { id: true },
       })
-      await tx.studentProfile.create({
+      const profile = await tx.studentProfile.create({
         data: {
           schoolId,
           userId: user.id,
           importJobId: job.id,
           admissionNo: row.admissionNo,
-          classArmId: row.classArmId,
           phone: row.phone,
           gender: row.gender,
           dateOfBirth: row.dateOfBirth ? new Date(`${row.dateOfBirth}T00:00:00.000Z`) : null,
           guardianName: row.guardianName,
           guardianPhone: row.guardianPhone,
           initialPasswordFields: input.passwordFields,
+        },
+        select: { id: true },
+      })
+      await tx.studentEnrollment.create({
+        data: {
+          schoolId,
+          studentId: profile.id,
+          sessionId: input.sessionId,
+          classArmId: row.classArmId!,
         },
       })
       await tx.membership.create({
@@ -459,13 +613,16 @@ export async function commitImport(
       if (row.phone) {
         await linkPhoneChannel(tx, schoolId, user.id, row.phone)
       }
+      importedCount += 1
     }
 
     const report: Prisma.InputJsonValue = {
       fileName: input.fileName ?? null,
       passwordFields: input.passwordFields,
+      sessionId: input.sessionId,
       totalRows: validated.rows.length,
-      importedCount: validated.rows.length,
+      importedCount,
+      enrolledExistingCount,
     }
     const completedJob = await tx.importJob.update({
       where: { id: job.id },
@@ -477,9 +634,14 @@ export async function commitImport(
       action: 'students.imported',
       targetType: 'ImportJob',
       targetId: job.id,
-      metadata: { importedCount: validated.rows.length, fileName: input.fileName ?? null },
+      metadata: {
+        importedCount,
+        enrolledExistingCount,
+        sessionId: input.sessionId,
+        fileName: input.fileName ?? null,
+      },
     })
-    return { jobId: completedJob.id, importedCount: validated.rows.length }
+    return { jobId: completedJob.id, importedCount, enrolledExistingCount }
   })
 }
 
@@ -487,12 +649,22 @@ export async function listStudents(schoolId: string, filters: StudentListQuery) 
   const where: Prisma.StudentProfileWhereInput = {
     schoolId,
     ...(filters.status ? { status: filters.status } : {}),
-    ...(filters.classArmId ? { classArmId: filters.classArmId } : {}),
+    ...(filters.sessionId || filters.classArmId
+      ? {
+          enrollments: {
+            some: {
+              ...(filters.sessionId ? { sessionId: filters.sessionId } : {}),
+              ...(filters.classArmId ? { classArmId: filters.classArmId } : {}),
+            },
+          },
+        }
+      : {}),
     ...(filters.search
       ? {
           OR: [
             { admissionNo: { contains: filters.search, mode: 'insensitive' } },
             { user: { name: { contains: filters.search, mode: 'insensitive' } } },
+            { user: { email: { contains: filters.search, mode: 'insensitive' } } },
             { phone: { contains: filters.search } },
           ],
         }
@@ -503,18 +675,18 @@ export async function listStudents(schoolId: string, filters: StudentListQuery) 
     include: studentInclude,
     orderBy: { admissionNo: 'asc' },
   })
-  return students.map(toStudentRow)
+  return students.map((student) => toStudentRow(student, filters.sessionId))
 }
 
-async function ensureClassArm(schoolId: string, classArmId: string | null | undefined) {
-  if (classArmId === undefined || classArmId === null) return
+async function resolveClassArm(schoolId: string, classArmId: string) {
   const classArm = await prisma.classArm.findFirst({
     where: { id: classArmId, schoolId },
-    select: { id: true },
+    select: { id: true, sessionId: true, level: true, arm: true },
   })
   if (!classArm) {
     throw validationError([{ path: 'classArmId', message: 'Class not found in this school' }])
   }
+  return classArm
 }
 
 async function assertAdmissionAvailable(
@@ -535,6 +707,29 @@ async function assertAdmissionAvailable(
       { path: 'admissionNo', message: 'Admission number already exists in this school' },
     ])
   }
+}
+
+async function assertEmailAvailable(email: string, excludeUserId?: string) {
+  const existing = await prisma.user.findFirst({
+    where: {
+      email: { equals: email, mode: 'insensitive' },
+      ...(excludeUserId ? { id: { not: excludeUserId } } : {}),
+    },
+    select: { id: true },
+  })
+  if (existing) {
+    throw validationError([{ path: 'email', message: 'Email is already in use by another user' }])
+  }
+}
+
+function normalizeRequiredPhone(raw: string, path: string) {
+  const phone = normalizePhone(raw)
+  if (!phone) {
+    throw validationError([
+      { path, message: 'Enter a valid phone number (e.g. 08012345678 or +2348012345678)' },
+    ])
+  }
+  return phone
 }
 
 function normalizeOptionalPhone(raw: string | undefined, path: string) {
@@ -588,10 +783,12 @@ export async function createStudent(
 ) {
   const admissionNo = input.admissionNo.trim()
   const fullName = input.fullName.trim()
-  await ensureClassArm(schoolId, input.classArmId)
+  const email = input.email.trim().toLowerCase()
+  const classArm = await resolveClassArm(schoolId, input.classArmId)
   await assertAdmissionAvailable(schoolId, admissionNo)
+  await assertEmailAvailable(email)
 
-  const phone = normalizeOptionalPhone(input.phone, 'phone') ?? null
+  const phone = normalizeRequiredPhone(input.phone, 'phone')
   const guardianPhone = normalizeOptionalPhone(input.guardianPhone, 'guardianPhone') ?? null
   const dobResult = parseDateOfBirth(input.dateOfBirth)
   if (dobResult.error) {
@@ -619,6 +816,7 @@ export async function createStudent(
       data: {
         name: fullName,
         username: admissionNo,
+        email,
         phone,
         passwordHash,
         mustChangePassword: true,
@@ -630,7 +828,6 @@ export async function createStudent(
         schoolId,
         userId: user.id,
         admissionNo,
-        classArmId: input.classArmId ?? null,
         phone,
         gender,
         dateOfBirth,
@@ -638,26 +835,35 @@ export async function createStudent(
         guardianPhone,
         initialPasswordFields: input.passwordFields,
       },
-      include: studentInclude,
+      select: { id: true },
+    })
+    await tx.studentEnrollment.create({
+      data: {
+        schoolId,
+        studentId: profile.id,
+        sessionId: classArm.sessionId,
+        classArmId: classArm.id,
+      },
     })
     await tx.membership.create({
       data: { userId: user.id, schoolId, role: 'STUDENT', status: 'ACTIVE' },
     })
-    if (phone) {
-      await linkPhoneChannel(tx, schoolId, user.id, phone)
-    }
+    await linkPhoneChannel(tx, schoolId, user.id, phone)
     await recordAudit(tx, {
       schoolId,
       actorUserId,
       action: 'student.created',
       targetType: 'StudentProfile',
       targetId: profile.id,
-      metadata: { admissionNo },
+      metadata: { admissionNo, sessionId: classArm.sessionId, classArmId: classArm.id },
     })
-    return profile
+    return tx.studentProfile.findUniqueOrThrow({
+      where: { id: profile.id },
+      include: studentInclude,
+    })
   })
 
-  return { student: toStudentRow(created), initialPassword }
+  return { student: toStudentRow(created, classArm.sessionId), initialPassword }
 }
 
 export async function updateStudent(
@@ -676,14 +882,21 @@ export async function updateStudent(
 
   const admissionNo = input.admissionNo !== undefined ? input.admissionNo.trim() : existing.admissionNo
   const fullName = input.fullName !== undefined ? input.fullName.trim() : existing.user.name
+  const email =
+    input.email !== undefined
+      ? input.email.trim().toLowerCase()
+      : (existing.user.email ?? '')
   if (input.admissionNo !== undefined && admissionNo.toLowerCase() !== existing.admissionNo.toLowerCase()) {
     await assertAdmissionAvailable(schoolId, admissionNo, existing.id)
   }
-  if (input.classArmId !== undefined) {
-    await ensureClassArm(schoolId, input.classArmId)
+  if (input.email !== undefined && email !== (existing.user.email ?? '').toLowerCase()) {
+    await assertEmailAvailable(email, existing.userId)
   }
 
-  const phone = input.phone !== undefined ? normalizeOptionalPhone(input.phone, 'phone') ?? null : existing.phone
+  const phone =
+    input.phone !== undefined
+      ? normalizeRequiredPhone(input.phone, 'phone')
+      : existing.phone
   const guardianPhone =
     input.guardianPhone !== undefined
       ? normalizeOptionalPhone(input.guardianPhone, 'guardianPhone') ?? null
@@ -727,6 +940,7 @@ export async function updateStudent(
       data: {
         ...(input.fullName !== undefined ? { name: fullName } : {}),
         ...(input.admissionNo !== undefined ? { username: admissionNo } : {}),
+        ...(input.email !== undefined ? { email } : {}),
         ...(input.phone !== undefined ? { phone } : {}),
       },
     })
@@ -734,7 +948,6 @@ export async function updateStudent(
       where: { id: existing.id },
       data: {
         ...(input.admissionNo !== undefined ? { admissionNo } : {}),
-        ...(input.classArmId !== undefined ? { classArmId: input.classArmId } : {}),
         ...(input.phone !== undefined ? { phone } : {}),
         ...(input.gender !== undefined ? { gender } : {}),
         ...(input.dateOfBirth !== undefined ? { dateOfBirth } : {}),
@@ -754,10 +967,75 @@ export async function updateStudent(
       targetId: existing.id,
       metadata: { fields: changedFields },
     })
-    return profile
+    return tx.studentProfile.findUniqueOrThrow({
+      where: { id: existing.id },
+      include: studentInclude,
+    })
   })
 
   return toStudentRow(updated)
+}
+
+export async function enrollStudent(
+  schoolId: string,
+  actorUserId: string,
+  studentId: string,
+  input: EnrollStudentInput,
+) {
+  const student = await prisma.studentProfile.findFirst({
+    where: { id: studentId, schoolId },
+    select: { id: true, admissionNo: true },
+  })
+  if (!student) {
+    throw new AppError(404, 'STUDENT_NOT_FOUND', 'Student not found')
+  }
+  const session = await ensureSession(schoolId, input.sessionId)
+  const classArm = await resolveClassArm(schoolId, input.classArmId)
+  if (classArm.sessionId !== session.id) {
+    throw validationError([
+      { path: 'classArmId', message: 'Class does not belong to the selected session' },
+    ])
+  }
+
+  await prisma.$transaction(async (tx) => {
+    const existing = await tx.studentEnrollment.findUnique({
+      where: { studentId_sessionId: { studentId, sessionId: session.id } },
+    })
+    if (existing) {
+      await tx.studentEnrollment.update({
+        where: { id: existing.id },
+        data: { classArmId: classArm.id },
+      })
+    } else {
+      await tx.studentEnrollment.create({
+        data: {
+          schoolId,
+          studentId,
+          sessionId: session.id,
+          classArmId: classArm.id,
+        },
+      })
+    }
+    await recordAudit(tx, {
+      schoolId,
+      actorUserId,
+      action: existing ? 'student.enrollment_updated' : 'student.enrolled',
+      targetType: 'StudentEnrollment',
+      targetId: existing?.id ?? studentId,
+      metadata: {
+        studentId,
+        admissionNo: student.admissionNo,
+        sessionId: session.id,
+        classArmId: classArm.id,
+      },
+    })
+  })
+
+  const updated = await prisma.studentProfile.findUniqueOrThrow({
+    where: { id: student.id },
+    include: studentInclude,
+  })
+  return toStudentRow(updated, session.id)
 }
 
 async function applyStatusChange(
@@ -813,7 +1091,23 @@ export async function setStudentStatus(
   return toStudentRow(updated)
 }
 
-async function buildCredentialRows(schoolId: string, jobId?: string) {
+function focusClassLabel(
+  student: {
+    enrollments: Array<{
+      sessionId: string
+      classArm: { level: string; arm: string }
+    }>
+  },
+  sessionId?: string,
+) {
+  const enrollment =
+    (sessionId
+      ? student.enrollments.find((item) => item.sessionId === sessionId)
+      : undefined) ?? student.enrollments[0]
+  return classLabelOf(enrollment?.classArm)
+}
+
+async function buildCredentialRows(schoolId: string, jobId?: string, sessionId?: string) {
   if (jobId) {
     const job = await prisma.importJob.findFirst({
       where: { id: jobId, schoolId },
@@ -823,8 +1117,15 @@ async function buildCredentialRows(schoolId: string, jobId?: string) {
       throw new AppError(404, 'IMPORT_JOB_NOT_FOUND', 'Import job not found')
     }
   }
+  if (sessionId) {
+    await ensureSession(schoolId, sessionId)
+  }
   const students = await prisma.studentProfile.findMany({
-    where: { schoolId, ...(jobId ? { importJobId: jobId } : {}) },
+    where: {
+      schoolId,
+      ...(jobId ? { importJobId: jobId } : {}),
+      ...(sessionId ? { enrollments: { some: { sessionId } } } : {}),
+    },
     include: studentInclude,
     orderBy: { admissionNo: 'asc' },
   })
@@ -832,7 +1133,8 @@ async function buildCredentialRows(schoolId: string, jobId?: string) {
     studentId: student.id,
     admissionNo: student.admissionNo,
     fullName: student.user.name,
-    classLabel: classLabelOf(student.classArm),
+    email: student.user.email,
+    classLabel: focusClassLabel(student, sessionId),
     phone: student.phone,
     initialPassword: initialPasswordForStudent(student),
     status: student.status,
@@ -843,15 +1145,16 @@ export async function listCredentials(
   schoolId: string,
   actorUserId: string,
   jobId?: string,
+  sessionId?: string,
 ) {
-  const credentials = await buildCredentialRows(schoolId, jobId)
+  const credentials = await buildCredentialRows(schoolId, jobId, sessionId)
   await recordAudit(prisma, {
     schoolId,
     actorUserId,
     action: 'students.credentials_viewed',
     targetType: jobId ? 'ImportJob' : 'School',
     targetId: jobId ?? schoolId,
-    metadata: { count: credentials.length, ...(jobId ? { jobId } : {}) },
+    metadata: { count: credentials.length, ...(jobId ? { jobId } : {}), ...(sessionId ? { sessionId } : {}) },
   })
   return { credentials }
 }
@@ -879,7 +1182,8 @@ export async function getStudentCredentials(
     studentId: student.id,
     admissionNo: student.admissionNo,
     fullName: student.user.name,
-    classLabel: classLabelOf(student.classArm),
+    email: student.user.email,
+    classLabel: focusClassLabel(student),
     phone: student.phone,
     initialPassword: initialPasswordForStudent(student),
   }
@@ -889,15 +1193,16 @@ export async function exportCredentialsExcel(
   schoolId: string,
   actorUserId: string,
   jobId?: string,
+  sessionId?: string,
 ): Promise<{ buffer: Buffer; fileName: string }> {
-  const credentials = await buildCredentialRows(schoolId, jobId)
+  const credentials = await buildCredentialRows(schoolId, jobId, sessionId)
   await recordAudit(prisma, {
     schoolId,
     actorUserId,
     action: 'students.credentials_exported',
     targetType: jobId ? 'ImportJob' : 'School',
     targetId: jobId ?? schoolId,
-    metadata: { count: credentials.length, ...(jobId ? { jobId } : {}) },
+    metadata: { count: credentials.length, ...(jobId ? { jobId } : {}), ...(sessionId ? { sessionId } : {}) },
   })
 
   const ExcelJS = (await import('exceljs')).default
@@ -909,6 +1214,7 @@ export async function exportCredentialsExcel(
     { header: 'Admission No', key: 'admissionNo', width: 20 },
     { header: 'Full Name', key: 'fullName', width: 30 },
     { header: 'Class', key: 'classLabel', width: 18 },
+    { header: 'Email', key: 'email', width: 28 },
     { header: 'Phone', key: 'phone', width: 18 },
     { header: 'Initial Password', key: 'initialPassword', width: 24 },
     { header: 'Note', key: 'note', width: 50 },
@@ -919,6 +1225,7 @@ export async function exportCredentialsExcel(
       admissionNo: row.admissionNo,
       fullName: row.fullName,
       classLabel: row.classLabel ?? '',
+      email: row.email ?? '',
       phone: row.phone ?? '',
       initialPassword: row.initialPassword,
       note: 'Student must change this password and verify an announcement channel on first login.',
@@ -931,12 +1238,18 @@ export async function exportCredentialsExcel(
   }
 }
 
-export async function exportStudentsExcel(schoolId: string, actorUserId: string) {
+export async function exportStudentsExcel(schoolId: string, actorUserId: string, sessionId?: string) {
+  if (sessionId) {
+    await ensureSession(schoolId, sessionId)
+  }
   const students = await prisma.studentProfile.findMany({
-    where: { schoolId },
+    where: {
+      schoolId,
+      ...(sessionId ? { enrollments: { some: { sessionId } } } : {}),
+    },
     include: {
-      user: { select: { name: true } },
-      classArm: { select: { level: true, arm: true } },
+      user: { select: { name: true, email: true } },
+      enrollments: { include: enrollmentInclude, orderBy: { createdAt: 'asc' } },
     },
     orderBy: [{ admissionNo: 'asc' }],
   })
@@ -949,10 +1262,12 @@ export async function exportStudentsExcel(schoolId: string, actorUserId: string)
   sheet.columns = [
     { header: 'Admission No', key: 'admissionNo', width: 18 },
     { header: 'Full Name', key: 'fullName', width: 30 },
+    { header: 'Email', key: 'email', width: 28 },
+    { header: 'Phone', key: 'phone', width: 18 },
+    { header: 'Session', key: 'session', width: 24 },
     { header: 'Class', key: 'className', width: 18 },
     { header: 'Gender', key: 'gender', width: 12 },
     { header: 'Date of Birth', key: 'dateOfBirth', width: 16 },
-    { header: 'Phone', key: 'phone', width: 18 },
     { header: 'Guardian Name', key: 'guardianName', width: 24 },
     { header: 'Guardian Phone', key: 'guardianPhone', width: 18 },
     { header: 'Status', key: 'status', width: 12 },
@@ -961,18 +1276,26 @@ export async function exportStudentsExcel(schoolId: string, actorUserId: string)
   sheet.getRow(1).font = { bold: true }
   sheet.views = [{ state: 'frozen', ySplit: 1 }]
   for (const student of students) {
-    sheet.addRow({
-      admissionNo: student.admissionNo,
-      fullName: student.user.name,
-      className: classLabelOf(student.classArm) ?? '',
-      gender: student.gender ?? '',
-      dateOfBirth: student.dateOfBirth ? student.dateOfBirth.toISOString().slice(0, 10) : '',
-      phone: student.phone ?? '',
-      guardianName: student.guardianName ?? '',
-      guardianPhone: student.guardianPhone ?? '',
-      status: student.status,
-      createdAt: student.createdAt.toISOString(),
-    })
+    const enrollments = student.enrollments.filter(
+      (enrollment) => !sessionId || enrollment.sessionId === sessionId,
+    )
+    const rows = enrollments.length > 0 ? enrollments : [null]
+    for (const enrollment of rows) {
+      sheet.addRow({
+        admissionNo: student.admissionNo,
+        fullName: student.user.name,
+        email: student.user.email ?? '',
+        phone: student.phone,
+        session: enrollment?.session.name ?? '',
+        className: enrollment ? classLabelOf(enrollment.classArm) ?? '' : focusClassLabel(student) ?? '',
+        gender: student.gender ?? '',
+        dateOfBirth: student.dateOfBirth ? student.dateOfBirth.toISOString().slice(0, 10) : '',
+        guardianName: student.guardianName ?? '',
+        guardianPhone: student.guardianPhone ?? '',
+        status: student.status,
+        createdAt: student.createdAt.toISOString(),
+      })
+    }
   }
 
   await recordAudit(prisma, {
@@ -981,7 +1304,7 @@ export async function exportStudentsExcel(schoolId: string, actorUserId: string)
     action: 'students.exported',
     targetType: 'School',
     targetId: schoolId,
-    metadata: { count: students.length },
+    metadata: { count: students.length, ...(sessionId ? { sessionId } : {}) },
   })
 
   const buffer = Buffer.from(await workbook.xlsx.writeBuffer())

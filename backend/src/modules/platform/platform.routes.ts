@@ -5,6 +5,12 @@ import { AppError } from '../../lib/errors.js'
 import { grantSchoolModule, revokeSchoolModule } from '../../lib/schoolModules.js'
 import * as platformService from './platform.service.js'
 import {
+  feeScheduleListQuerySchema,
+  platformFeeScheduleOverrideSchema,
+  type FeeScheduleListQuery,
+} from '../fees/fees.schemas.js'
+import * as feesService from '../fees/fees.service.js'
+import {
   activateSchoolSchema,
   createPlatformSchoolSchema,
   listPlatformAuditLogsQuerySchema,
@@ -89,7 +95,7 @@ platformAdminRouter.post(
   validateBody(revokeSchoolModuleSchema),
   async (req, res) => {
     const moduleKey = String(req.params.moduleKey)
-    if (!['results', 'fees', 'announcements', 'admissions'].includes(moduleKey)) {
+    if (!['results', 'sessionsFees', 'announcements', 'admissions'].includes(moduleKey)) {
       throw new AppError(400, 'VALIDATION_ERROR', 'Validation failed', [
         { path: 'moduleKey', message: 'Unknown module' },
       ])
@@ -97,10 +103,36 @@ platformAdminRouter.post(
     const overview = await revokeSchoolModule(
       String(req.params.schoolId),
       req.authUser!.id,
-      moduleKey as 'results' | 'fees' | 'announcements' | 'admissions',
+      moduleKey as 'results' | 'sessionsFees' | 'announcements' | 'admissions',
       req.body,
     )
     res.status(200).json(overview)
+  },
+)
+
+platformAdminRouter.get(
+  '/schools/:schoolId/fees/schedules',
+  validateQuery(feeScheduleListQuerySchema),
+  async (req, res) => {
+    const result = await feesService.listSchedulesForPlatform(
+      String(req.params.schoolId),
+      req.validatedQuery as FeeScheduleListQuery,
+    )
+    res.status(200).json(result)
+  },
+)
+
+platformAdminRouter.post(
+  '/schools/:schoolId/fees/schedules/:scheduleId/override',
+  validateBody(platformFeeScheduleOverrideSchema),
+  async (req, res) => {
+    const result = await feesService.overrideFeeSchedule(
+      String(req.params.schoolId),
+      req.authUser!.id,
+      String(req.params.scheduleId),
+      req.body,
+    )
+    res.status(200).json(result)
   },
 )
 

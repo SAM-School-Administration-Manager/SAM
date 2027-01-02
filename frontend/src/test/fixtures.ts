@@ -2,7 +2,7 @@ import type { SchoolModules } from '../lib/types'
 
 export const BASELINE_MODULES: SchoolModules = {
   results: false,
-  fees: false,
+  sessionsFees: false,
   announcements: false,
   admissions: false,
   timetable: false,
@@ -11,7 +11,7 @@ export const BASELINE_MODULES: SchoolModules = {
 
 export const ACTIVE_MODULES: SchoolModules = {
   results: true,
-  fees: true,
+  sessionsFees: true,
   announcements: true,
   admissions: true,
   timetable: false,
